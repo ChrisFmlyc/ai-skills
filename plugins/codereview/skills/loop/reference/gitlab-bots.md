@@ -178,17 +178,18 @@ glab api --paginate --hostname <host> "projects/<target_project_id>/repository/c
       | map(max_by([.pipeline_id, .id])
             | {name, status, description, set_at: ((.finished_at // .started_at // .created_at) | epoch)}
             | select(.set_at >= $push) | del(.set_at))
-      | if length == 0 then null
-        else {finished: all(.[]; .status | IN("success", "failed", "canceled")), scanners: .} end'
+      | if length == 0 or any(.[]; .status == "canceled") then null
+        else {finished: all(.[]; .status | IN("success", "failed")), scanners: .} end'
 ```
 
 Wiz Code reports on a commit through one status for each of its scanners,
-such as `Wiz SAST Scanner` and `Wiz IaC Scanner`. Each ends as `success` or
-`failed`, with a description such as
+such as `Wiz SAST Scanner` and `Wiz IaC Scanner`. Once a scanner has scanned
+the commit, its status reads `success` or `failed`, with a description such as
 `SAST Findings Detected: 0 (0 Critical, 0 High, 0 Medium, 0 Low, 0 Info)`.
 The query prints the bot's newest status of each `Wiz … Scanner` name, and
-`finished`, which is `true` when every one of them reads `success`, `failed`
-or `canceled`. It prints `null` when the head commit has none that counts. A
+`finished`, which is `true` when every one of them reads `success` or
+`failed`. It prints `null` when the statuses show no scan of the push: the
+head commit has none that counts, or one that counts reads `canceled`. A
 status counts under the `coderabbit-status` query's rules: only from the
 bot's pinned ID, and the newest of a name is the one on the newest pipeline,
 then the one created last. It must also have been set at or after the push,
@@ -201,6 +202,11 @@ while Wiz is still setting its statuses and reopening threads. Wiz rewrites
 its "Wiz Scan Summary" note in place and posts no new note, so its statuses
 are the only sign of a finished scan short of the `generic` rule's 15 minutes
 of silence.
+
+A `canceled` scanner stopped without a result, so the statuses are no sign
+that Wiz scanned the push. The `null` puts the push under the `generic` rule,
+and step 2's `.wiz` check leaves the marks on a head Wiz finished that way
+unchecked.
 
 The `greptile` query, with the bot's pinned ID:
 
