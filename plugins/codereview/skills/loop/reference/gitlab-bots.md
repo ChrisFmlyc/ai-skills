@@ -13,7 +13,8 @@ only with the accounts the caller names, and every other author is a person.
 The caller names the review bots, one entry per account, as
 `<username>[:<kind>]`:
 
-- `/codereview:loop <MR link> --bots acme-coderabbit:coderabbit,GitLabDuo:duo`
+- `/codereview:loop <MR link> --bots acme-coderabbit:coderabbit,acme-wiz:wiz`,
+  or the same `--bots` on a direct call of `/codereview:fix`
 - otherwise `.codereview.yml` at the root of the target project's default
   branch:
 
@@ -22,9 +23,13 @@ The caller names the review bots, one entry per account, as
     review_bots:
       - username: acme-coderabbit
         kind: coderabbit
-      - username: GitLabDuo
-        kind: duo
+      - username: acme-wiz
+        kind: wiz
   ```
+
+List every account that posts findings on the MR, whatever its tool is for: a
+code review bot such as CodeRabbit or Greptile, a security tool such as Wiz
+Code, or one of each. No entry depends on another.
 
 The list decides whose threads the loop answers and resolves, so it comes
 only from a source the MR cannot change: the caller's `--bots`, or the file as

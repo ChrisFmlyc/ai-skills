@@ -1,4 +1,4 @@
-# codereview — personal CodeRabbit helpers
+# codereview — review findings, fixed or answered
 
 Two skills for working code review findings on a GitHub Pull Request (PR) or a GitLab merge request (MR):
 
@@ -9,14 +9,28 @@ Two skills for working code review findings on a GitHub Pull Request (PR) or a G
 
 `/codereview:loop` pushes and posts on your behalf, so it starts only two ways: you type `/codereview:loop`, or a driving skill **you** invoked delegates to it as one of its steps (`/spades:loop` Stage 7 is the reference case — your invocation of the driver is what carries the authorization down). It never fires on its own initiative just because a PR happens to have review comments on it.
 
+## What it works with
+
+Three things differ from one repository to the next, and each is chosen on its own: the host, the code review bot and the security tool. Neither tool has to be there, and a repository often has one of each, such as CodeRabbit with Wiz Code.
+
+| | Option | What the skills do |
+|---|---|---|
+| Host | GitHub | Both skills run, through `gh`. GitHub marks which accounts are bots. |
+| | GitLab | Both skills run, through `glab`. You list the tools' accounts ([GitHub and GitLab](#github-and-gitlab)). |
+| | No PR or MR | `/codereview:fix` fixes findings pasted from a tool's command-line review, and reports the ones it would have answered on a thread. It reads the base branch from `origin`, so the repository needs that remote. `/codereview:loop` has no review to wait for. |
+| Code review bot | CodeRabbit, Greptile, GitLab Duo or any other | Each finding is fixed in code or answered on its thread. |
+| Security tool | Wiz Code | Each finding is fixed or answered like a review bot's. On GitLab a false positive is also recorded in `.wiz` ([Wiz Code false positives](#wiz-code-false-positives)). On GitHub it is not. |
+| | GitHub Advanced Security | On GitHub its threads are handled like any bot's. Nothing dismisses the code scanning alert behind a thread. |
+| | Azure DevOps Advanced Security | Not supported. It works on Azure Repos, and the skills drive only GitHub and GitLab. |
+
 ## GitHub and GitLab
 
 Both skills work the same way on either host. GitHub goes through `gh`; GitLab goes through `glab`, where review threads are MR discussions and every API call names the MR's host, target project and number. A link with `/-/merge_requests/` in it, or an `origin` whose host contains `gitlab`, selects GitLab; pass the MR link for a GitLab instance on any other host. GitLab nests projects in groups, so the checks that `origin` is the MR's project compare the whole path after the host, not just the last `owner/name`.
 
-GitLab marks no account as a review bot — CodeRabbit, Greptile and others post as whatever account their installer set up — so on GitLab the loop touches only the accounts you list. Pass them with the MR link, or keep them in `.codereview.yml` on the project's default branch (the loop reads it there through the API, never from the MR's own branch):
+GitLab marks no account as a review bot — CodeRabbit, Greptile and others post as whatever account their installer set up — so on GitLab the skills touch only the accounts you list, a security tool's included. Pass them with the MR link, to `/codereview:loop` or to `/codereview:fix` called on its own, or keep them in `.codereview.yml` on the project's default branch (read there through the API, never from the MR's own branch):
 
 ```
-/codereview:loop https://gitlab.example.com/acme/app/-/merge_requests/7 --bots acme-coderabbit:coderabbit,GitLabDuo:duo
+/codereview:loop https://gitlab.example.com/acme/app/-/merge_requests/7 --bots acme-coderabbit:coderabbit,acme-wiz:wiz
 ```
 
 ```yaml
