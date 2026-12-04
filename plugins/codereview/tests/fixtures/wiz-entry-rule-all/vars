@@ -4,3 +4,4 @@ rule-id=All
 path=src/db/query.py
 title=SQL Injection
 reason=The query is parameterised, so the value never reaches the SQL text.
+iid=7

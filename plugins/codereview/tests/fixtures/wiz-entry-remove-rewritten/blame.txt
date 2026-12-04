@@ -1,0 +1,37 @@
+66a9f8058e16d22e84c4552ca6958f3b63e45c9d 4 4 1
+author A Developer
+author-mail <dev@example.com>
+author-time 1796225400
+author-tz +0000
+committer A Developer
+committer-mail <dev@example.com>
+committer-time 1796225400
+committer-tz +0000
+summary docs: say who accepted the Wiz exception
+previous 3b41d6b50ff93611c2aad962b37bbe7513ff852f .wiz
+filename .wiz
+	      # (ai-skills:fix) SQL Injection: Accepted by the security team.
+3b41d6b50ff93611c2aad962b37bbe7513ff852f 5 5 2
+author A Developer
+author-mail <dev@example.com>
+author-time 1796119260
+author-tz +0000
+committer A Developer
+committer-mail <dev@example.com>
+committer-time 1796119260
+committer-tz +0000
+summary chore(wiz): mark py-sql-injection on src/db/query.py as a false positive [F2]
+filename .wiz
+	      /src/db/query.py:
+3b41d6b50ff93611c2aad962b37bbe7513ff852f 6 6
+author A Developer
+author-mail <dev@example.com>
+author-time 1796119260
+author-tz +0000
+committer A Developer
+committer-mail <dev@example.com>
+committer-time 1796119260
+committer-tz +0000
+summary chore(wiz): mark py-sql-injection on src/db/query.py as a false positive [F2]
+filename .wiz
+	        reason: FALSE_POSITIVE

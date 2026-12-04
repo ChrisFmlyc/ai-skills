@@ -4,3 +4,4 @@ rule-id=py-sql-injection
 path=src/db/query.py
 title=
 reason=
+iid=7

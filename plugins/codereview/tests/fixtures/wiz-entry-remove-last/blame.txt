@@ -1,0 +1,36 @@
+3b41d6b50ff93611c2aad962b37bbe7513ff852f 4 4 3
+author A Developer
+author-mail <dev@example.com>
+author-time 1796119260
+author-tz +0000
+committer A Developer
+committer-mail <dev@example.com>
+committer-time 1796119260
+committer-tz +0000
+summary chore(wiz): mark py-sql-injection on src/db/query.py as a false positive [F2]
+filename .wiz
+	      # (ai-skills:fix) SQL Injection: The query is parameterised, so the value never reaches the SQL text.
+3b41d6b50ff93611c2aad962b37bbe7513ff852f 5 5
+author A Developer
+author-mail <dev@example.com>
+author-time 1796119260
+author-tz +0000
+committer A Developer
+committer-mail <dev@example.com>
+committer-time 1796119260
+committer-tz +0000
+summary chore(wiz): mark py-sql-injection on src/db/query.py as a false positive [F2]
+filename .wiz
+	      /src/db/query.py:
+3b41d6b50ff93611c2aad962b37bbe7513ff852f 6 6
+author A Developer
+author-mail <dev@example.com>
+author-time 1796119260
+author-tz +0000
+committer A Developer
+committer-mail <dev@example.com>
+committer-time 1796119260
+committer-tz +0000
+summary chore(wiz): mark py-sql-injection on src/db/query.py as a false positive [F2]
+filename .wiz
+	        reason: FALSE_POSITIVE

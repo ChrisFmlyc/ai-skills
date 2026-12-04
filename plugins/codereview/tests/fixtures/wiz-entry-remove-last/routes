@@ -1,1 +1,2 @@
 ^git rev-parse --show-toplevel$	root.txt
+^git -C \. blame --ignore-revs-file= --line-porcelain -L 4,6 \^refs/codereview/pr-7-base -- \.wiz$	blame.txt

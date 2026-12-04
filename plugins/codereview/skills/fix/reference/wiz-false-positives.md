@@ -100,9 +100,10 @@ review text on its way into a file, so it is accepted only when it matches
 
 ## The `wiz-entry` snippet
 
-It adds one entry to `.wiz`, or removes one. Fill in the last six lines: the
-mode, `add` or `remove`, then the entry's parts, each on one line behind its
-label. `remove` takes no `note` line.
+It adds one entry to `.wiz`, or removes one this branch added. Fill in the last
+seven lines: the mode, `add` or `remove`, then the entry's parts and the MR's
+base ref, each on one line behind its label. `add` takes no `base` line, and
+`remove` no `note` line.
 
 <!-- snippet-test: wiz-entry -->
 ```bash
@@ -112,7 +113,7 @@ wiz_entry() (
   W=$ROOT/.wiz
   IN=$(cat)
   field() { printf '%s\n' "$IN" | sed -n "s/^$1: //p" | head -n 1; }
-  CATEGORY=$(field category) RULE=$(field rule) P=$(field path)
+  CATEGORY=$(field category) RULE=$(field rule) P=$(field path) BASE=$(field base)
   # the comment is printable ASCII on one line, so it cannot end the comment and start a key
   NOTE=$(field note | tr -cs ' -~' ' ' | cut -c1-200 | sed 's/^ *//; s/ *$//')
   refuse() { echo "refused: $1"; exit 0; }
@@ -130,6 +131,9 @@ wiz_entry() (
   case /$P/ in *//*|*/./*|*/../*) refuse 'the path is not a plain path from the repo root' ;; esac
   case $P in *[!A-Za-z0-9._/+@-]*) refuse 'the path has a character outside letters, digits and . _ / + @ -' ;; esac
   [ "$1" = remove ] || [ -n "$NOTE" ] || refuse 'there is no title and reason for the comment'
+  # remove reads the commits above the base the freshness check fetched
+  [ "$1" = add ] || printf '%s\n' "$BASE" | grep -Eqx 'refs/codereview/pr-[0-9]+-base' \
+    || refuse 'the base is not the ref of the base the freshness check fetched'
   [ ! -L "$W" ] || refuse '.wiz is a symlink'
   [ ! -e "$W" ] || [ -f "$W" ] || refuse '.wiz is not a regular file'
   SRC=/dev/null
@@ -234,8 +238,24 @@ wiz_entry() (
       if (rlkids == 1) { D[rl] = 1; if (ctkids == 1) { D[ct] = 1; if (igkids == 1) D[ig] = 1 } }
       for (i = 1; i <= NR; i++) if (!D[i] && L[i] !~ /^[ \t]*$/) left = 1
       if (left) for (i = 1; i <= NR; i++) if (!D[i]) print L[i] > out
-      print "removed"
+      printf "removed %d,%d\n", pt - 1, pt + 1
     }' "$SRC") || { echo 'ERROR: could not read .wiz' >&2; exit 1; }
+  if [ "${S%% *}" = removed ]; then
+    # they go only when one commit above the base wrote all three, under the subject that marks this entry.
+    # --ignore-revs-file= clears any ignore list git config names: a skipped commit hands its lines to the one before it
+    BLAME=$(git -C "$ROOT" blame --ignore-revs-file= --line-porcelain -L "${S#removed }" "^$BASE" -- .wiz) \
+      || { echo 'ERROR: git blame could not read .wiz' >&2; exit 1; }
+    S=$(printf '%s\n' "$BLAME" | RULE=$RULE P=$P awk '
+      BEGIN { want = "summary chore(wiz): mark " ENVIRON["RULE"] " on " ENVIRON["P"] " as a false positive [F"; top = 1 }
+      top { sha = $1; top = 0; next }
+      index($0, want) == 1 && substr($0, length(want) + 1) ~ /^[0-9]+\]$/ { mark = 1 }
+      $0 == "boundary" { base = 1 }
+      /^\t/ { n++; if (n == 1) one = sha; if (mark && !base && sha == one) own++; mark = base = 0; top = 1 }
+      END {
+        if (n == 3 && own == 3) print "removed"
+        else printf "refused: the entry for %s on /%s is not from a commit of this branch that marked it\n", ENVIRON["RULE"], ENVIRON["P"]
+      }') || { echo 'ERROR: could not read the blame of .wiz' >&2; exit 1; }
+  fi
   case $S in
     added) cat "$T" > "$W" || { echo 'ERROR: could not write .wiz' >&2; exit 1; } ;;
     removed) if [ -s "$T" ]; then cat "$T" > "$W"; else rm -f -- "$W"; fi || { echo 'ERROR: could not write .wiz' >&2; exit 1; } ;;
@@ -247,6 +267,7 @@ category: <category>
 rule: <rule-id>
 path: <path>
 note: <title>: <reason>
+base: refs/codereview/pr-<iid>-base
 ENTRY
 ```
 
@@ -259,7 +280,17 @@ that reaches a `remove` from `/codereview:loop`. The path is a plain path from
 the repo root made of letters, digits and `. _ / + @ -`: one exact file, with
 no glob character in it, that needs no quoting as a YAML key. The comment is
 cut to printable ASCII on one line of at most 200 characters, so text from
-the review cannot end the comment and start a key of its own.
+the review cannot end the comment and start a key of its own. The base is
+`refs/codereview/pr-<iid>-base`, the ref SKILL.md's *Before you start* step 4
+fetched the MR's target branch into.
+
+`remove` takes out only an entry this branch added. The entry has to be the
+three lines `add` writes, and `git blame` has to give all three to one commit
+above the base whose subject is
+`chore(wiz): mark <rule ID> on <path> as a false positive [F<number>]`, as
+[Committing an entry](#committing-an-entry) writes it. An entry from the base
+branch fails that, and so does one a person wrote, changed or put back: blame
+gives each line to the last commit that wrote it.
 
 It prints one line:
 
@@ -269,7 +300,11 @@ It prints one line:
 | `present` | `.wiz` already holds that rule ID with that path, written with or without its leading `/`. Nothing changed. |
 | `removed` | With `remove`: the entry's three lines are gone, and so is each key above them that they left empty. A `.wiz` with nothing left in it is deleted. |
 | `absent` | With `remove`: `.wiz` holds no such entry. Nothing changed. |
-| `refused: <why>` | Nothing changed. Either a part failed its check, or `.wiz` is not a file the snippet edits. It edits plain block YAML: one `key:` to a line, indented with spaces. A tab, a carriage return, a byte-order mark, a flow mapping, a list, an anchor, alias, tag or merge key, uneven indentation, or a key repeated on the way to the entry gets a refusal that names the line. With `remove`, so does an entry that is no longer the three lines `add` writes. |
+| `refused: <why>` | Nothing changed. A part failed its check, `.wiz` is not a file the snippet edits, or with `remove` the entry is not one this branch added. The snippet edits plain block YAML: one `key:` to a line, indented with spaces. A tab, a carriage return, a byte-order mark, a flow mapping, a list, an anchor, alias, tag or merge key, uneven indentation, or a key repeated on the way to the entry gets a refusal that names the line. |
+
+When a step of its own fails, such as reading or writing `.wiz` or running
+`git blame`, it prints an `ERROR` to standard error in place of that line and
+exits 1. STOP and raise that ERROR, naming the entry.
 
 ## Committing an entry
 
@@ -300,30 +335,18 @@ Wiz entry without effect: <category> <rule ID> on <path>
 
 For each such line, before the first wave:
 
-1. Check that this branch added the entry:
-
-   ```bash
-   git -C "$(git rev-parse --show-toplevel)" log --format=%s 'refs/codereview/pr-<iid>-base..HEAD' -- .wiz
-   ```
-
-   `refs/codereview/pr-<iid>-base` is the base the freshness check fetched.
-   One of the subjects must read
-   `chore(wiz): mark <rule ID> on <path> as a false positive`, with its
-   `[F<number>]` after it. If none does, the entry was on the base branch or
-   a person wrote it: leave `.wiz` as it is and raise a WARNING naming the
-   entry.
-2. Run `.wiz` through check 5 in
+1. Run `.wiz` through check 5 in
    [Which answers get an entry](#which-answers-get-an-entry), then run the
    `wiz-entry` snippet with `remove`. A failed check 5 is a WARNING naming the
    entry, and nothing is removed.
-3. On `removed`, commit `.wiz` as
+2. On `removed`, commit `.wiz` as
    [Committing an entry](#committing-an-entry) does, with the message
    `chore(wiz): unmark <rule ID> on <path>, the entry had no effect`, and put
    the entry and that commit in the report. On `absent`, an earlier call from
    this loop has removed it already. On `refused: <why>`, raise a WARNING
-   quoting it, so a person takes the entry out by hand.
+   quoting it: the entry stays, and a person decides whether it goes.
 
-The line holds for the whole run whatever step 3 printed: check 4 turns away
+The line holds for the whole run whatever `remove` printed: check 4 turns away
 every answer for that category, rule ID and path. The finding's thread is
 open again, so the finding is in the block like any other; its subagent
 answers and resolves it, and it ends as `commented`.

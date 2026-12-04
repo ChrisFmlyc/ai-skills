@@ -1,0 +1,39 @@
+bce82b8eace59475d0cc0ea48fd0fc4a48108b38 12 12 3
+author A Developer
+author-mail <dev@example.com>
+author-time 1796119260
+author-tz +0000
+committer A Developer
+committer-mail <dev@example.com>
+committer-time 1796119260
+committer-tz +0000
+summary chore(wiz): mark py-sql-injection on src/db/query.py as a false positive [F2]
+previous 5d712ff1c4f0b2210dcc3f4583cd6b053f26c9f9 .wiz
+filename .wiz
+	      # (ai-skills:fix) SQL Injection: The query is parameterised, so the value never reaches the SQL text.
+bce82b8eace59475d0cc0ea48fd0fc4a48108b38 13 13
+author A Developer
+author-mail <dev@example.com>
+author-time 1796119260
+author-tz +0000
+committer A Developer
+committer-mail <dev@example.com>
+committer-time 1796119260
+committer-tz +0000
+summary chore(wiz): mark py-sql-injection on src/db/query.py as a false positive [F2]
+previous 5d712ff1c4f0b2210dcc3f4583cd6b053f26c9f9 .wiz
+filename .wiz
+	      /src/db/query.py:
+bce82b8eace59475d0cc0ea48fd0fc4a48108b38 14 14
+author A Developer
+author-mail <dev@example.com>
+author-time 1796119260
+author-tz +0000
+committer A Developer
+committer-mail <dev@example.com>
+committer-time 1796119260
+committer-tz +0000
+summary chore(wiz): mark py-sql-injection on src/db/query.py as a false positive [F2]
+previous 5d712ff1c4f0b2210dcc3f4583cd6b053f26c9f9 .wiz
+filename .wiz
+	        reason: FALSE_POSITIVE
