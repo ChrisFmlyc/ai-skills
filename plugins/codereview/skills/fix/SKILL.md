@@ -702,7 +702,7 @@ After printing the table, add:
 - for every `no-thread` row, the finding's first sentence and its reason, so the caller can post it by hand
 - for every `false-positive` answer that got no `.wiz` entry, the line or WARNING that [`reference/wiz-false-positives.md`](reference/wiz-false-positives.md) gives for it
 - every `.wiz` entry removed, with its commit
-- when any row reads `false-positive`, that its entry is unproven until Wiz has scanned a push that carries it: `/codereview:loop` checks each one, and any other caller checks after pushing that Wiz left the finding's thread resolved
+- when any row reads `false-positive`, the three lines below that start at `.wiz entries are unproven`, once: they give the two signs that settle an entry after Wiz scans a push that carries it. `/codereview:loop` reads both for each entry in its step 2; any other caller reads them after pushing
 - any WARNING you or a subagent raised
 - which check command you ran, and its result
 
@@ -715,12 +715,14 @@ Finding #<n> — "<first sentence of the finding>"
 
 Finding #<n>: no .wiz entry attempted: <why>.
 .wiz entry removed: <category> <rule ID> on <path> — <commit id>
-.wiz entries are unproven until Wiz has scanned a push that carries them.
+.wiz entries are unproven until Wiz scans a push that carries them.
+An entry matched once Wiz SAST Scanner counts no findings on that push, and matched nothing if Wiz reopens its thread.
+The count as proof is untested, and it includes every other SAST finding on the MR.
 
 WARNING: <what did not go to plan>.
 ```
 
-Repeat the `Finding #<n>` block(s) once per `no-thread` row, and the `.wiz` lines once per finding or entry. Omit any block or line when there is nothing to report under it.
+Repeat the `Finding #<n>` block(s) once per `no-thread` row, the `no .wiz entry attempted` line once per finding, and the `.wiz entry removed` line once per entry. Omit any block or line when there is nothing to report under it.
 
 **Done means every finding ended as `fixed`, `commented`, `false-positive` or `no-thread`.** Never leave one unaccounted for, and never report done while any finding is still open. A `missing-files` or `needs-files` answer is not an ending — re-target it, send it out again, or route it to Path B. An `error` answer is not one either: it ends the run in its ERROR, as *If a subagent returns `error`* says.
 

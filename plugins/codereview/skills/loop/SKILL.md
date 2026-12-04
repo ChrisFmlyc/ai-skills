@@ -14,7 +14,7 @@ You do not fix anything. You watch GitHub PRs, pass coding agent findings to `/c
 By the time this skill runs, the PR is already open and the coding agent is reviewing it. Each time round the loop, you:
 
 1. **Wait** for every review bot on the PR to finish reviewing your latest commit.
-2. **Check** what it found. Its findings arrive as comments on the PR. Nothing open means you are done. On GitLab, also check that each Wiz Code false positive `/codereview:fix` marked in `.wiz` on an earlier cycle has stayed resolved.
+2. **Check** what it found. Its findings arrive as comments on the PR. On GitLab, also check what Wiz Code made of each false positive `/codereview:fix` marked in `.wiz` on an earlier cycle. You are done when nothing is open and Wiz has settled every mark, or the head's deadline from step 1 has passed.
 3. **Close out** any finding `/codereview:fix` fixed on an earlier cycle that the coding agent has left open — it did not detect the fix. Post a comment saying what fixed it, then resolve the thread yourself in GitHub.
 4. **Collect** the open findings into one block. Every open bot thread still standing after step 3 goes in. Where a bot's **"Prompt for all review comments with AI agents"** block has an entry for a thread, use that wording. That block is often incomplete, so you build the block yourself.
 5. **Call `/codereview:fix`** and give it that block. It fixes each finding in code, or answers the comment on GitHub and closes the thread.
@@ -24,7 +24,7 @@ By the time this skill runs, the PR is already open and the coding agent is revi
 
 The loop works the same way on GitHub and GitLab. On GitLab the PR is a merge request (MR), its review threads are *discussions*, and every GitHub command below has a GitLab form next to it, run through `glab`. Where a step names GitHub, read GitLab for an MR. GitLab marks no account as a review bot, so there the caller names the bots and each kind of bot has an adapter: [`reference/gitlab-bots.md`](reference/gitlab-bots.md).
 
-Keep going until step 2 finds nothing open — a wait between reviews is not a stopping point. A finding is only done when the code was fixed, or the thread was answered and closed. Never because you stopped counting it.
+Keep going until step 2 says you are done — a wait between reviews is not a stopping point. A finding is only done when the code was fixed, or the thread was answered and closed. Never because you stopped counting it.
 
 **Fixing is `/codereview:fix`'s job, never yours.** If it is unavailable, or it refuses, stop, raise an ERROR and provide the reason.
 
@@ -145,22 +145,25 @@ A thread a person wrote or replied in never counts, and you never touch it: thei
 
 ### Check each `.wiz` mark
 
-`/codereview:fix` marks a Wiz Code false positive in the repository's `.wiz` file and resolves its thread (step 5). Wiz reads `.wiz` when it scans the push that carries the mark, and the thread shows what it made of the entry: Wiz leaves the thread resolved when the finding is gone, and reopens it when the finding is still there. An entry with the wrong rule ID does nothing and reports nothing, so the thread is the only sign.
+`/codereview:fix` marks a Wiz Code false positive in the repository's `.wiz` file and resolves its thread (step 5). Wiz reads `.wiz` when it scans a push that carries the mark. An entry with the wrong rule ID does nothing and reports nothing, so what Wiz made of an entry shows in two places only:
 
-A mark is due its check in the first cycle whose step 1 saw Wiz finish, by its statuses, a head that holds the mark's commit: the `wiz` adapter's `wiz-status` query printed `"finished": true`. A head that Wiz passed on the `generic` rule, or that step 1 left with a WARNING about Wiz, may not have been scanned, so the mark waits for a later cycle. Find each due mark's discussion in the list above by its `note_id`, the number after `#note_` in the thread URL `/codereview:fix` reported:
+- **The thread.** Wiz reopens it when the finding is still there. A thread that is still resolved is as `/codereview:fix` left it, and looks the same before Wiz has got to it as after.
+- **The mark's scanner**: the `scanners` entry for the mark's category in what the `wiz` adapter's `wiz-status` query prints, which for `sast` is `Wiz SAST Scanner`. Its description counts the findings of that kind Wiz holds against the head. A description that starts `SAST Findings Detected: 0 (` counts none, so the marked finding is not one of them.
 
-| The discussion is | The mark | What you do |
-|---|---|---|
-| not in the list | matched: Wiz left the thread resolved | Nothing more. |
-| in the list with `by` `"bot"` | had no effect: Wiz reopened the thread | Raise a WARNING naming the rule ID and file. The thread is an open finding again and goes to `/codereview:fix` in step 5, under a `Wiz entry without effect:` line for the mark. |
-| in the list with `by` `"human"` | is a person's to settle: they replied in the thread | Leave the thread and the entry alone. Raise a WARNING naming the rule ID, the file and the thread. |
+A mark waits from the push that carries it until a row below settles it. Read every waiting mark each time this step follows a step 1 that saw Wiz finish, by its statuses, a head that holds the mark's commit: the `wiz-status` query printed `"finished": true`. A head that Wiz passed on the `generic` rule, or that step 1 left with a WARNING about Wiz, may not have been scanned, so on it every mark goes on waiting. Find the mark's discussion in the list above by its `note_id`, the number after `#note_` in the thread URL `/codereview:fix` reported, and its scanner in what the query printed for that head. Take the first row that fits:
 
-Each mark is checked once.
+| The discussion is | The mark's scanner | The mark | What you do |
+|---|---|---|---|
+| in the list with `by` `"bot"` | any | had no effect: Wiz reopened the thread | Raise a WARNING naming the rule ID and file. The thread is an open finding again and goes to `/codereview:fix` in step 5, under a `Wiz entry without effect:` line for the mark. |
+| in the list with `by` `"human"` | any | is a person's to settle: they replied in the thread | Leave the thread and the entry alone. Raise a WARNING naming the rule ID, the file and the thread. |
+| not in the list | counts no findings | matched: Wiz holds no finding of that kind against the head | Nothing more. |
+| not in the list | anything else | goes on waiting: nothing yet says the entry matched, and Wiz may still reopen the thread | Read it again the next time this step runs. |
 
-Then:
+Then take the first of these that holds:
 
-- **No open findings.** You are done. Report and stop.
 - **One or more open findings.** Go to step 3.
+- **No open findings, a mark still waiting, and the head commit's deadline from step 1 still ahead.** Wiz may not have finished with the head: its statuses can come late, and so can a reopened thread. Say `waiting for Wiz on the .wiz marks of MR !n`, wait 60 to 90 seconds, then run step 1's checks and this step again. The repeat is part of the same cycle.
+- **No open findings.** You are done. Report and stop.
 
 ## 3. Close out anything `/codereview:fix` already fixed
 
@@ -300,7 +303,7 @@ If any finding came back with nothing, `/codereview:fix` did not finish. STOP an
 
 Then write down every finding it reported as `fixed` — the thread, the commit hash, and what it said it changed. Step 3 needs all three next cycle.
 
-Write down every `false-positive` too — the thread URL, the entry's category, rule ID and file, the reason and the commit hash — and every `.wiz` entry it reports removing. Step 2 checks the marks next cycle, and the report lists them.
+Write down every `false-positive` too — the thread URL, the entry's category, rule ID and file, the reason and the commit hash — and every `.wiz` entry it reports removing. Step 2 reads the marks from the next cycle on, and the report lists them.
 
 ## 7. Push
 
@@ -334,7 +337,7 @@ Then say where you are in one line — `cycle 3 — 4 fixed, 1 answered, pushed`
 
 `CHANGES_REQUESTED` means *look at this*. CodeRabbit takes it off once every thread is closed, whether CodeRabbit closed them or you did in step 3. So it always lags behind the threads you are already watching.
 
-Decide you are done from the open threads, never from `reviewDecision`. The threads tell you which findings are open, and they clear first.
+Decide you are done by step 2's rules, never from `reviewDecision`. The threads tell you which findings are open, and they clear first.
 
 A `CHANGES_REQUESTED` from a **person** is a different thing, and this skill never touches it.
 
@@ -358,16 +361,20 @@ One line, with no table and no breakdown per finding:
 
 > Cycle ran 3 times, found 12 issues, of which 8 were fixed in code, 1 was marked as a Wiz Code false positive and 3 were manually resolved.
 
-Under it, one line for every `.wiz` entry `/codereview:fix` added during the loop, each with what step 2's check found:
+Under it, one line for every `.wiz` entry `/codereview:fix` added during the loop, each with how step 2 left its mark:
 
 ```
 .wiz entries added:
-- <category> <rule ID> on <path> — <reason> — <commit>: Wiz left the finding resolved
+- <category> <rule ID> on <path> — <reason> — <commit>: matched, <scanner> counts no findings on <head commit>
 - <category> <rule ID> on <path> — <reason> — <commit>: no effect, removed again in <commit>
-- <category> <rule ID> on <path> — <reason> — <commit>: not checked
+- <category> <rule ID> on <path> — <reason> — <commit>: not confirmed, <thread URL>
 ```
 
-An entry reads `not checked` when the loop ended before its check came due, or a person replied in its thread; raise a WARNING for each, saying which.
+`<scanner>` is the mark's scanner from step 2, such as `Wiz SAST Scanner`. An entry reads `not confirmed` when a person replied in its thread, which step 2 raised a WARNING for, or when its mark was still waiting as the loop ended. For each mark still waiting, raise this WARNING, which hands its check to whoever reads the report:
+
+```
+WARNING: .wiz entry <category> <rule ID> on <path> is unproven at <head commit>. It matched once <scanner> counts no findings on a head that carries it, and matched nothing if Wiz reopens <thread URL>. Whether Wiz leaves a finding its entry matched out of that count is untested, and the count includes every other <category> finding on the MR.
+```
 
 ## Never do this
 

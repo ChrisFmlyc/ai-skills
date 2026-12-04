@@ -47,7 +47,13 @@ ignore:
 
 Each entry is one rule ID on one exact file, in a commit of its own, and the report lists it. An existing `.wiz` keeps every line it had, and one the skill cannot edit safely is left alone with a WARNING. A finding that is real but not being fixed is your decision: it is answered on its thread and never marked.
 
-List Wiz's GitLab account with `kind: wiz` to turn this on. `/codereview:loop` then knows Wiz has finished a push from its `Wiz … Scanner` commit statuses, and after pushing a mark it checks that Wiz left the finding's thread resolved. If Wiz reopened it, the entry matched nothing: the loop has the entry removed again and raises a WARNING naming the rule and file.
+List Wiz's GitLab account with `kind: wiz` to turn this on. `/codereview:loop` then knows Wiz has finished a push from its `Wiz … Scanner` commit statuses, and reads each entry on the pushes that carry it:
+
+- **Matched** once `Wiz SAST Scanner` counts no findings on a push Wiz has finished.
+- **No effect** when Wiz reopens the finding's thread. The loop has the entry removed again and raises a WARNING naming the rule and file.
+- **Not confirmed** when neither has happened by the latest push's 30-minute review deadline. With no other finding open, the loop waits for Wiz until then, and reports the entry with a WARNING that says how to settle it.
+
+The scanner count as proof is untested: no run has yet shown whether Wiz leaves a finding its entry matched out of that count. The count also includes every other SAST finding on the MR, so while one remains, such as a real finding answered without a fix, the entry ends not confirmed.
 
 Two limits:
 
