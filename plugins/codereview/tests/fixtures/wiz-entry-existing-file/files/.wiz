@@ -1,0 +1,16 @@
+# Wiz exceptions, kept by the security team
+ignore:
+    iac:
+        a1b2c3d4-0000-4000-8000-000000000001:
+            /infra/main.tf:
+                reason: RISK_ACCEPTED
+                expires: 2027-01-01T00:00:00Z
+    sast:
+        # reviewed in the spring audit
+        legacy-rule:
+            "/src/**/*.py":
+                reason: BY_DESIGN
+    vulnerabilities:
+        ALL:
+            /vendor/**:
+                reason: EXCEPTION

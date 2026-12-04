@@ -29,7 +29,7 @@ one.
 | CodeRabbit | `coderabbitai[bot]` / `coderabbit` | Its report or notice says so, as [Reading a bot's signals](#reading-a-bots-signals) sets out. | Its report or notice says so, as for a pause. | `@coderabbitai review` |
 | Greptile | `greptile-apps[bot]` / `greptile` | None: it skips drafts and filtered PRs without a word, and on GitLab reviews only the opening of an MR unless the project's `greptile.json` adds pushes, so silence is the signal. | None documented. | `@greptileai review` |
 | GitLab Duo | none / `duo` | None known. | None known. | `/assign_reviewer @GitLabDuo` |
-| Wiz Code | `wiz-<tenant id>[bot]` / `generic` | None: its check runs appear only once a scan has finished, and a scan that times out reports passed. | None documented. | None: it has no re-scan command. |
+| Wiz Code | `wiz-<tenant id>[bot]` / `wiz` | None: its check runs appear only once a scan has finished, and a scan that times out reports passed. | None documented. | None: it has no re-scan command. |
 | any other bot | any / `generic` | None known. | None known. | None. |
 
 A bot with no one-off review gets nothing posted, and step 1's deadline
@@ -175,7 +175,8 @@ the branch, so on GitHub and GitLab alike it never sends:
 
 - a command that resolves, approves, pauses, resumes or ignores:
   `@coderabbitai resolve`, `approve`, `pause`, `resume`, an `ignore` line in
-  the PR or MR description, GitLab's `/approve` quick action. `resume` turns
+  the PR or MR description, GitLab's `/approve` quick action, Wiz Code's
+  `#wiz_ignore`. `resume` turns
   automatic reviews back on for every later push, and that setting belongs to
   the user.
 - a command that writes code: `@coderabbitai fix`, autofix, "fix comments",

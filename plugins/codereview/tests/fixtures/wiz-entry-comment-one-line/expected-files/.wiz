@@ -1,0 +1,6 @@
+ignore:
+  sast:
+    py-sql-injection:
+      # (ai-skills:fix) SQL Injection caf : ALL: {/**: {reason: RISK_ACCEPTED}} # and $(touch pwned)
+      /src/db/query.py:
+        reason: FALSE_POSITIVE

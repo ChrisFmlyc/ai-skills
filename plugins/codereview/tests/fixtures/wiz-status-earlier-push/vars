@@ -1,0 +1,9 @@
+host=gitlab.example.com
+target_project_id=42
+iid=7
+head-sha=head111
+id=303
+push-time=1796382000
+scanners=["Wiz Data Scanner", "Wiz IaC Scanner", "Wiz SAST Scanner", "Wiz Secret Scanner", "Wiz Software Management Scanner", "Wiz Vulnerability Scanner"]
+t=<t>
+z=<z>

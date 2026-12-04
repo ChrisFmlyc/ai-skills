@@ -1,0 +1,8 @@
+ignore:
+  sast:
+    'py-sql-injection':
+      "/src/api/users.py":
+        reason: BY_DESIGN
+    other-rule:
+      /src/db/query.py:
+        reason: EXCEPTION

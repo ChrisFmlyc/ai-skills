@@ -1,6 +1,6 @@
 {
   "name": "codereview",
-  "description": "Personal CodeRabbit helpers — single and batched finding fix flows, plus a hands-off loop that drives a GitHub PR or GitLab MR to zero outstanding findings.",
-  "version": "1.5.1",
+  "description": "Fixes or answers the findings that code review bots and security tools post on a GitHub PR or GitLab MR: one subagent per finding, plus a hands-off loop that drives the PR or MR to zero outstanding findings.",
+  "version": "1.6.0",
   "author": { "name": "Chris Powell" }
 }

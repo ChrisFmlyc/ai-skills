@@ -1,0 +1,5 @@
+ignore:
+  sast:
+    py-sql-injection:
+      src/db/query.py:
+        reason: RISK_ACCEPTED

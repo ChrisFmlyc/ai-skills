@@ -1,0 +1,6 @@
+ignore:
+  sast:
+    py-sql-injection:
+      # (ai-skills:fix) SQL Injection: Accepted by the security team.
+      /src/db/query.py:
+        reason: FALSE_POSITIVE

@@ -1,0 +1,1 @@
+ignore: {sast: {legacy-rule: {/src/a.py: {reason: EXCEPTION}}}}

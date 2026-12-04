@@ -1,0 +1,7 @@
+mode=add
+category=sast
+rule-id=py-sql-injection
+path=src/db/query.py
+title=SQL	Injection – café
+reason=ALL: {/**: {reason: RISK_ACCEPTED}}  # and $(touch pwned)
+iid=7

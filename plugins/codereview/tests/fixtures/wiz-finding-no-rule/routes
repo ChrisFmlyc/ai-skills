@@ -1,0 +1,1 @@
+^glab api --hostname gitlab\.example\.com projects/42/merge_requests/7/discussions/6a9c1750b37d513a43987b574953fceb50b03ce7$	discussion.json
