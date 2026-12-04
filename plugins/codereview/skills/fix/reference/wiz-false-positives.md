@@ -98,12 +98,107 @@ review text on its way into a file, so it is accepted only when it matches
 `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` and is not `ALL` in any letter case:
 `ALL` is Wiz's word for every rule.
 
+## Committing an entry
+
+```bash
+ROOT=$(git rev-parse --show-toplevel) &&
+git -C "$ROOT" --literal-pathspecs add -- .wiz &&
+git -C "$ROOT" --literal-pathspecs commit --only -F - -- .wiz <<'MSG' &&
+chore(wiz): mark <rule ID> on <path> as a false positive [F<number>]
+MSG
+git rev-parse HEAD
+```
+
+One commit per finding, holding `.wiz` and nothing else. It follows the rules
+SKILL.md's *Collect the edits* gives a fix's commit: a failed `git add` or
+`git commit` is a STOP with an ERROR, and the change stays uncommitted in
+`.wiz` for a person. When the commit was to add an entry, the ERROR names the
+entry and the finding's thread URL, and says that the thread is already
+resolved: the person commits the entry, or takes it out of `.wiz` and reopens
+the thread so the finding comes back to a run. A later run leaves the entry
+to them: check 5 turns away a `.wiz` with uncommitted changes. Record the hash
+against the finding, and write the entry down, with its category, rule ID,
+path and commit, as one this run added.
+
+## An entry without effect
+
+`/codereview:loop` checks each entry once Wiz has scanned the push that
+carries it. When Wiz reopened the finding's thread the entry matched nothing,
+and the loop's next block names it under the `GitLab MR` line:
+
+```
+Wiz entry without effect: <category> <rule ID> on <path>
+```
+
+For each such line, before the first wave:
+
+1. Run `.wiz` through check 5 in
+   [Which answers get an entry](#which-answers-get-an-entry), then run the
+   `wiz-entry` snippet with `remove`. A failed check 5 is a WARNING naming the
+   entry, and nothing is removed.
+2. On `removed`, commit `.wiz` as
+   [Committing an entry](#committing-an-entry) does, with the message
+   `chore(wiz): unmark <rule ID> on <path>, the entry had no effect`, and put
+   the entry and that commit in the report. On `absent`, an earlier call from
+   this loop has removed it already. On `refused: <why>`, raise a WARNING
+   quoting it: the entry stays, and a person decides whether it goes.
+
+The line holds for the whole run whatever `remove` printed: check 4 turns away
+every answer for that category, rule ID and path. The finding's thread is
+open again, so the finding is in the block like any other; its subagent
+answers and resolves it, and it ends as `commented`.
+
 ## The `wiz-entry` snippet
 
-It adds one entry to `.wiz`, or removes one this branch added. Fill in the last
-seven lines: the mode, `add` or `remove`, then the entry's parts and the MR's
-base ref, each on one line behind its label. `add` takes no `base` line, and
-`remove` no `note` line.
+It adds one entry to `.wiz`, or removes one this branch added. The snippet
+closes this section. Fill in its last seven lines: the mode, `add` or
+`remove`, then the entry's parts and the MR's base ref, each on one line
+behind its label. `add` takes no `base` line, and `remove` no `note` line.
+
+The parts go in through the quoted here-document, each behind its label, so
+the shell reads none of them and no line of them can end the document. The
+snippet then checks each part itself. The category is one of the five keys Wiz
+reads. The rule ID passes the pattern in
+[The `wiz-finding` query](#the-wiz-finding-query), which also covers a rule ID
+that reaches a `remove` from `/codereview:loop`. The path is a plain path from
+the repo root made of letters, digits and `. _ / + @ -`: one exact file, with
+no glob character in it, that needs no quoting as a YAML key. The comment is
+cut to printable ASCII on one line of at most 200 characters, so text from
+the review cannot end the comment and start a key of its own. The base is
+`refs/codereview/pr-<iid>-base`, the ref SKILL.md's *Before you start* step 4
+fetched the MR's target branch into.
+
+`remove` takes out only an entry this branch added. The entry has to be the
+three lines `add` writes, and `git blame` has to give all three to one commit
+above the base whose subject is
+`chore(wiz): mark <rule ID> on <path> as a false positive [F<number>]`, as
+[Committing an entry](#committing-an-entry) writes it. An entry from the base
+branch fails that, and so does one a person wrote, changed or put back: blame
+gives each line to the last commit that wrote it.
+
+The snippet writes the new `.wiz` to a file beside it, named `.wiz.` and six
+random characters, with the mode bits of `.wiz`, or of any new file when
+there is no `.wiz` yet. It then renames that file over `.wiz` in one step, so
+an interruption leaves the old `.wiz` or the new one, whole. Just before the
+rename it checks that `.wiz` still holds what it read; a change another writer
+made since then gets a refusal and stays as that writer left it. A kill the
+shell cannot trap can leave the file beside `.wiz` behind: it is untracked,
+and deleting it leaves `.wiz` as it is.
+
+It prints one line:
+
+| It prints | What happened |
+|---|---|
+| `added` | `.wiz` holds the entry. A missing `.wiz` is created. In an existing one the new lines go at the end of the deepest block already there, which is the rule's, the category's or the one under `ignore`, and every line that was there is kept as it was. |
+| `present` | `.wiz` already holds that rule ID with that path, written with or without its leading `/`. Nothing changed. |
+| `removed` | With `remove`: the entry's three lines are gone, and so is each key above them that they left empty. A `.wiz` with nothing left in it is deleted. |
+| `absent` | With `remove`: `.wiz` holds no such entry. Nothing changed. |
+| `refused: <why>` | Nothing changed. A part failed its check, `.wiz` is not a file the snippet edits, `.wiz` changed after the snippet read it, or with `remove` the entry is not one this branch added. The snippet edits plain block YAML: one `key:` to a line, indented with spaces. A tab, a carriage return, a byte-order mark, a flow mapping, a list, an anchor, alias, tag or merge key, uneven indentation, or a key repeated on the way to the entry gets a refusal that names the line. |
+
+When a step of its own fails, such as reading or writing `.wiz` or running
+`git blame`, it prints an `ERROR` to standard error in place of that line,
+leaves `.wiz` as it was, and exits 1. STOP and raise that ERROR, naming the
+entry.
 
 <!-- snippet-test: wiz-entry -->
 ```bash
@@ -282,98 +377,3 @@ note: <title>: <reason>
 base: refs/codereview/pr-<iid>-base
 ENTRY
 ```
-
-The parts go in through the quoted here-document, each behind its label, so
-the shell reads none of them and no line of them can end the document. The
-snippet then checks each part itself. The category is one of the five keys Wiz
-reads. The rule ID passes the pattern in
-[The `wiz-finding` query](#the-wiz-finding-query), which also covers a rule ID
-that reaches a `remove` from `/codereview:loop`. The path is a plain path from
-the repo root made of letters, digits and `. _ / + @ -`: one exact file, with
-no glob character in it, that needs no quoting as a YAML key. The comment is
-cut to printable ASCII on one line of at most 200 characters, so text from
-the review cannot end the comment and start a key of its own. The base is
-`refs/codereview/pr-<iid>-base`, the ref SKILL.md's *Before you start* step 4
-fetched the MR's target branch into.
-
-`remove` takes out only an entry this branch added. The entry has to be the
-three lines `add` writes, and `git blame` has to give all three to one commit
-above the base whose subject is
-`chore(wiz): mark <rule ID> on <path> as a false positive [F<number>]`, as
-[Committing an entry](#committing-an-entry) writes it. An entry from the base
-branch fails that, and so does one a person wrote, changed or put back: blame
-gives each line to the last commit that wrote it.
-
-The snippet writes the new `.wiz` to a file beside it, named `.wiz.` and six
-random characters, with the mode bits of `.wiz`, or of any new file when
-there is no `.wiz` yet. It then renames that file over `.wiz` in one step, so
-an interruption leaves the old `.wiz` or the new one, whole. Just before the
-rename it checks that `.wiz` still holds what it read; a change another writer
-made since then gets a refusal and stays as that writer left it. A kill the
-shell cannot trap can leave the file beside `.wiz` behind: it is untracked,
-and deleting it leaves `.wiz` as it is.
-
-It prints one line:
-
-| It prints | What happened |
-|---|---|
-| `added` | `.wiz` holds the entry. A missing `.wiz` is created. In an existing one the new lines go at the end of the deepest block already there, which is the rule's, the category's or the one under `ignore`, and every line that was there is kept as it was. |
-| `present` | `.wiz` already holds that rule ID with that path, written with or without its leading `/`. Nothing changed. |
-| `removed` | With `remove`: the entry's three lines are gone, and so is each key above them that they left empty. A `.wiz` with nothing left in it is deleted. |
-| `absent` | With `remove`: `.wiz` holds no such entry. Nothing changed. |
-| `refused: <why>` | Nothing changed. A part failed its check, `.wiz` is not a file the snippet edits, `.wiz` changed after the snippet read it, or with `remove` the entry is not one this branch added. The snippet edits plain block YAML: one `key:` to a line, indented with spaces. A tab, a carriage return, a byte-order mark, a flow mapping, a list, an anchor, alias, tag or merge key, uneven indentation, or a key repeated on the way to the entry gets a refusal that names the line. |
-
-When a step of its own fails, such as reading or writing `.wiz` or running
-`git blame`, it prints an `ERROR` to standard error in place of that line,
-leaves `.wiz` as it was, and exits 1. STOP and raise that ERROR, naming the
-entry.
-
-## Committing an entry
-
-```bash
-ROOT=$(git rev-parse --show-toplevel) &&
-git -C "$ROOT" --literal-pathspecs add -- .wiz &&
-git -C "$ROOT" --literal-pathspecs commit --only -F - -- .wiz <<'MSG' &&
-chore(wiz): mark <rule ID> on <path> as a false positive [F<number>]
-MSG
-git rev-parse HEAD
-```
-
-One commit per finding, holding `.wiz` and nothing else. It follows the rules
-SKILL.md's *Collect the edits* gives a fix's commit: a failed `git add` or
-`git commit` is a STOP with an ERROR, and the change stays uncommitted in
-`.wiz` for a person. When the commit was to add an entry, the ERROR names the
-entry and the finding's thread URL, and says that the thread is already
-resolved: the person commits the entry, or takes it out of `.wiz` and reopens
-the thread so the finding comes back to a run. A later run leaves the entry
-to them: check 5 turns away a `.wiz` with uncommitted changes. Record the hash
-against the finding, and write the entry down, with its category, rule ID,
-path and commit, as one this run added.
-
-## An entry without effect
-
-`/codereview:loop` checks each entry once Wiz has scanned the push that
-carries it. When Wiz reopened the finding's thread the entry matched nothing,
-and the loop's next block names it under the `GitLab MR` line:
-
-```
-Wiz entry without effect: <category> <rule ID> on <path>
-```
-
-For each such line, before the first wave:
-
-1. Run `.wiz` through check 5 in
-   [Which answers get an entry](#which-answers-get-an-entry), then run the
-   `wiz-entry` snippet with `remove`. A failed check 5 is a WARNING naming the
-   entry, and nothing is removed.
-2. On `removed`, commit `.wiz` as
-   [Committing an entry](#committing-an-entry) does, with the message
-   `chore(wiz): unmark <rule ID> on <path>, the entry had no effect`, and put
-   the entry and that commit in the report. On `absent`, an earlier call from
-   this loop has removed it already. On `refused: <why>`, raise a WARNING
-   quoting it: the entry stays, and a person decides whether it goes.
-
-The line holds for the whole run whatever `remove` printed: check 4 turns away
-every answer for that category, rule ID and path. The finding's thread is
-open again, so the finding is in the block like any other; its subagent
-answers and resolves it, and it ends as `commented`.
