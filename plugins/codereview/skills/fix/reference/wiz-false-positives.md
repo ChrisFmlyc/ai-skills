@@ -180,10 +180,14 @@ The snippet writes the new `.wiz` to a file beside it, named `.wiz.` and six
 random characters, with the mode bits of `.wiz`, or of any new file when
 there is no `.wiz` yet. It then renames that file over `.wiz` in one step, so
 an interruption leaves the old `.wiz` or the new one, whole. Just before the
-rename it checks that `.wiz` still holds what it read; a change another writer
-made since then gets a refusal and stays as that writer left it. A kill the
-shell cannot trap can leave the file beside `.wiz` behind: it is untracked,
-and deleting it leaves `.wiz` as it is.
+rename it checks that `.wiz` still holds what it read, or is still missing if
+it read none, and refuses when it does not. That check spots a change made
+while the snippet worked on its copy, but a write that lands between the
+check and the rename, or the deletion of an emptied `.wiz`, is lost. Run one
+call of the snippet at a time. The supervisor is the only writer of `.wiz` in
+a run, so only a person or tool writing `.wiz` during the run can land a
+write in that gap. A kill the shell cannot trap can leave the file beside
+`.wiz` behind: it is untracked, and deleting it leaves `.wiz` as it is.
 
 It prints one line:
 
@@ -238,7 +242,7 @@ wiz_entry() (
   trap 'rm -f -- "$T" "$N"' EXIT
   SRC=/dev/null
   if [ -f "$W" ]; then
-    # N starts as a copy of .wiz, mode bits and all; the edit reads the copy, and .wiz must still match it at the rename
+    # N starts as a copy of .wiz, mode bits and all; the edit reads the copy, and .wiz must still match it just before the rename
     cp -p "$W" "$N" || { echo 'ERROR: could not copy .wiz' >&2; exit 1; }
     SRC=$N
     BOM=$(head -c 3 "$N" | od -An -tx1 | tr -d ' \n')
@@ -361,7 +365,7 @@ wiz_entry() (
   fi
   case $S in
     added|removed)
-      # a change another writer made to .wiz after it was read stays as that writer left it
+      # refuse when .wiz changed after it was read; a write between this check and the mv or rm is lost
       if [ "$SRC" = "$N" ]; then cmp -s "$N" "$W" 2>/dev/null; else [ ! -e "$W" ] && [ ! -L "$W" ]; fi \
         || refuse '.wiz changed after the snippet read it'
       if [ -s "$T" ]; then cat "$T" > "$N" && mv -f "$N" "$W"; else rm -f -- "$W"; fi \
