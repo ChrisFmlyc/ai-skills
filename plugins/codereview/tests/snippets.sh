@@ -18,6 +18,13 @@
 #             compared after normalising each document; anything else byte
 #             for byte.
 #   rc        optional expected exit status (default 0)
+#   files/    optional files the snippet works on, copied into the empty
+#             directory it runs in
+#   expected-files/
+#             optional files that directory must hold afterwards, each
+#             compared byte for byte
+#   absent    optional paths that directory must not hold afterwards, one
+#             per line
 #
 # Needs bash, awk and jq. Snippets run in plain `bash -c`: the `set -o
 # pipefail` they need is their own. Run it from anywhere:
@@ -27,7 +34,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 cases_dir="$root/tests/fixtures"
-docs=("$root/skills/loop/SKILL.md" "$root/skills/loop/reference/gitlab-bots.md" "$root/skills/loop/reference/paused-reviews.md" "$root/skills/fix/SKILL.md")
+docs=("$root/skills/loop/SKILL.md" "$root/skills/loop/reference/gitlab-bots.md" "$root/skills/loop/reference/paused-reviews.md" "$root/skills/fix/SKILL.md" "$root/skills/fix/reference/wiz-false-positives.md")
 
 command -v jq >/dev/null || { echo "snippets: jq is required" >&2; exit 1; }
 
@@ -113,8 +120,11 @@ for case in "$cases_dir"/*/; do
   left=$(printf '%s\n' "$code" | grep -oE '<[a-z][a-z_-]*>' | sort -u | grep -vxF -e '<-none->' ${keep:+$(printf -- ' -e %s' $keep)} | tr '\n' ' ' || true)
   [ -z "$left" ] || { echo "FAIL $id: placeholders without a value: $left"; fail=$((fail + 1)); continue; }
 
+  run="$work/run/$id"
+  mkdir -p "$run"
+  [ ! -d "$case/files" ] || cp -R "$case/files/." "$run/"
   set +e
-  (cd "$work" && PATH="$work/bin:$PATH" SCM_CASE="$case" SCM_TMP="$work" bash -c "$code") \
+  (cd "$run" && PATH="$work/bin:$PATH" SCM_CASE="$case" SCM_TMP="$work" bash -c "$code") \
     > "$work/out" 2> "$work/err"
   rc=$?
   set -e
@@ -133,6 +143,21 @@ for case in "$cases_dir"/*/; do
     echo "FAIL $id: output differs (< expected, > actual)"; sed 's/^/  /' "$work/diff"
     fail=$((fail + 1)); continue
   fi
+  wrong=
+  if [ -d "$case/expected-files" ]; then
+    while IFS= read -r f; do
+      if ! diff "$case/expected-files/$f" "$run/$f" > "$work/diff" 2>&1; then
+        echo "FAIL $id: $f differs (< expected, > actual)"; sed 's/^/  /' "$work/diff"; wrong=1
+      fi
+    done < <(cd "$case/expected-files" && find . -type f | sed 's#^\./##' | sort)
+  fi
+  if [ -f "$case/absent" ]; then
+    while IFS= read -r f || [ -n "$f" ]; do
+      [ -n "$f" ] || continue
+      if [ -e "$run/$f" ] || [ -L "$run/$f" ]; then echo "FAIL $id: $f is there and must not be"; wrong=1; fi
+    done < "$case/absent"
+  fi
+  [ -z "$wrong" ] || { fail=$((fail + 1)); continue; }
   pass=$((pass + 1))
 done
 

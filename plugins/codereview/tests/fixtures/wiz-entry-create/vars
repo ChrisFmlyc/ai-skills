@@ -1,0 +1,6 @@
+mode=add
+category=sast
+rule-id=py-sql-injection
+path=src/db/query.py
+title=SQL Injection
+reason=The query is parameterised, so the value never reaches the SQL text.

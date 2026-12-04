@@ -1,0 +1,6 @@
+mode=remove
+category=sast
+rule-id=py-sql-injection
+path=src/db/other.py
+title=
+reason=

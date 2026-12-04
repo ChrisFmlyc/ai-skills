@@ -1,0 +1,11 @@
+ignore:
+  sast:
+    'py-sql-injection':
+      "/src/api/users.py":
+        reason: BY_DESIGN
+      # (ai-skills:fix) SQL Injection: The query is parameterised, so the value never reaches the SQL text.
+      /src/db/query.py:
+        reason: FALSE_POSITIVE
+    other-rule:
+      /src/db/query.py:
+        reason: EXCEPTION

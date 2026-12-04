@@ -1,0 +1,14 @@
+---
+# Wiz exceptions
+ignore:
+  iac:
+    a1b2c3d4-0000-4000-8000-000000000001:
+      /infra/main.tf:
+        reason: EXCEPTION
+  sast:
+    py-sql-injection:
+      # (ai-skills:fix) SQL Injection: The query is parameterised, so the value never reaches the SQL text.
+      /src/db/query.py:
+        reason: FALSE_POSITIVE
+
+# end of file

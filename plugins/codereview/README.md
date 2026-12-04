@@ -2,7 +2,7 @@
 
 Two skills for working code review findings on a GitHub Pull Request (PR) or a GitLab merge request (MR):
 
-- `/codereview:fix` — give it a block of findings from CodeRabbit, Greptile, or any other coding agent. It splits the block into separate findings, runs one subagent per finding, and each finding ends up either fixed in code and committed, or answered on GitHub or GitLab with a comment and the thread closed. It never pushes.
+- `/codereview:fix` — give it a block of findings from CodeRabbit, Greptile, or any other coding agent. It splits the block into separate findings, runs one subagent per finding, and each finding ends up either fixed in code and committed, or answered on GitHub or GitLab with a comment and the thread closed. On GitLab, a Wiz Code false positive is also recorded in the repository's `.wiz` file. It never pushes.
 - `/codereview:loop` — the hands-off wrapper. It waits until every review bot on the PR has reviewed the latest push, collects the open findings, hands them to `/codereview:fix`, closes out any thread the agent left open, pushes, and cycles until the PR has no open findings left. It does no fixing itself.
 
 `/codereview:fix` can be invoked by you, by an agent, or by `/codereview:loop`. It does not go looking for findings — something hands it the text.
@@ -23,18 +23,42 @@ GitLab marks no account as a review bot — CodeRabbit, Greptile and others post
 gitlab:
   review_bots:
     - username: acme-coderabbit
-      kind: coderabbit   # coderabbit | greptile | duo | generic
+      kind: coderabbit   # coderabbit | greptile | wiz | duo | generic
 ```
 
-Each kind has an adapter for how the loop knows that bot has finished reviewing the latest push: CodeRabbit's commit status, Greptile's summary naming the head commit, or, for GitLab Duo and anything else, its newest note settling. Every other author is a person, and their threads are left alone. [`skills/loop/reference/gitlab-bots.md`](skills/loop/reference/gitlab-bots.md) has the details. A draft MR stops the loop, because the bots skip drafts.
+Each kind has an adapter for how the loop knows that bot has finished reviewing the latest push: CodeRabbit's commit status, Greptile's summary naming the head commit, Wiz Code's scanner statuses, or, for GitLab Duo and anything else, its newest note settling. Every other author is a person, and their threads are left alone. [`skills/loop/reference/gitlab-bots.md`](skills/loop/reference/gitlab-bots.md) has the details. A draft MR stops the loop, because the bots skip drafts.
 
 A bot that pauses, skips or fails a push, hits a rate limit, or says nothing about it is not left to time out. On GitHub and GitLab alike, the loop waits out any limit the bot states, then asks it once for one review of the latest commit with its one-off command, such as `@coderabbitai review` or `@greptileai review`. The request is always incremental, reviewing only what changed since the bot's last review. A bot with no such command, Wiz Code among them, is left to the loop's 30-minute deadline. The loop never asks for a full review or resumes a bot's automatic reviews, both of which are yours to do, and never sends a bot a command that pauses, resolves, approves or writes code. [`skills/loop/reference/paused-reviews.md`](skills/loop/reference/paused-reviews.md) has the details.
 
 A push the remote rejects — a GitLab push rule, a lapsed SAML SSO session, a protected branch, GitHub push protection — stops the loop with the remote's message; the branch is never rewritten to get past it.
 
+## Wiz Code false positives
+
+Wiz Code keeps counting a finding after its thread is answered and resolved. Its commit status on the head stays `failed`, and on GitLab that makes the MR's pipeline read `failed` when every CI job passed. So when a subagent has checked a Wiz finding against the code and found it wrong about what the code does, `/codereview:fix` also records it in `.wiz`, Wiz's exceptions file at the repo root:
+
+```yaml
+ignore:
+  sast:
+    <rule ID>:
+      # (ai-skills:fix) <the finding's title>: <why it is wrong about the code>
+      /<path from the repo root>:
+        reason: FALSE_POSITIVE
+```
+
+Each entry is one rule ID on one exact file, in a commit of its own, and the report lists it. An existing `.wiz` keeps every line it had, and one the skill cannot edit safely is left alone with a WARNING. A finding that is real but not being fixed is your decision: it is answered on its thread and never marked.
+
+List Wiz's GitLab account with `kind: wiz` to turn this on. `/codereview:loop` then knows Wiz has finished a push from its `Wiz … Scanner` commit statuses, and after pushing a mark it checks that Wiz left the finding's thread resolved. If Wiz reopened it, the entry matched nothing: the loop has the entry removed again and raises a WARNING naming the rule and file.
+
+Two limits:
+
+- **SAST findings only.** For the other finding types, the ID a `.wiz` entry needs is not the one Wiz shows on the MR, so those findings are answered on their threads and the report says no entry was attempted.
+- **GitLab only.** The `.wiz` file is the same on GitHub, but nothing here has been tested there, and GitHub has no bot list to say which account is Wiz's. On GitHub a Wiz finding is fixed in code or answered on its thread.
+
+[`skills/fix/reference/wiz-false-positives.md`](skills/fix/reference/wiz-false-positives.md) has the details.
+
 ## Tests
 
-`tests/snippets.sh` runs every shell snippet the skills tag `<!-- snippet-test: <name> -->` against recorded `gh`, `glab` and `git` output in `tests/fixtures/`, offline: the review-time and thread queries, the bot lookup and CodeRabbit status, and both hosts' freshness checks, including forks, missing MRs, auth failures and an unencrypted remote. It needs `bash` and `jq`.
+`tests/snippets.sh` runs every shell snippet the skills tag `<!-- snippet-test: <name> -->` against recorded `gh`, `glab` and `git` output in `tests/fixtures/`, offline: the review-time and thread queries, the bot lookup, the CodeRabbit and Wiz Code statuses, both hosts' freshness checks, including forks, missing MRs, auth failures and an unencrypted remote, and the `.wiz` edits, each run on a copy of a `.wiz` file kept with its case. It needs `bash` and `jq`.
 
 ## Why subagents share one checkout
 
