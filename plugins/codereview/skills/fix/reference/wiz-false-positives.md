@@ -136,14 +136,22 @@ wiz_entry() (
     || refuse 'the base is not the ref of the base the freshness check fetched'
   [ ! -L "$W" ] || refuse '.wiz is a symlink'
   [ ! -e "$W" ] || [ -f "$W" ] || refuse '.wiz is not a regular file'
-  SRC=/dev/null
-  if [ -f "$W" ]; then
-    SRC=$W
-    BOM=$(head -c 3 "$W" | od -An -tx1 | tr -d ' \n')
-    [ "$BOM" != efbbbf ] || refuse '.wiz starts with a byte-order mark'
-  fi
   T=$(mktemp) || { echo 'ERROR: mktemp failed' >&2; exit 1; }
   trap 'rm -f -- "$T"' EXIT
+  # the new .wiz is written to N, beside it, and renamed over it in one step
+  N=$(mktemp "$ROOT/.wiz.XXXXXX") || { echo 'ERROR: mktemp failed' >&2; exit 1; }
+  trap 'rm -f -- "$T" "$N"' EXIT
+  SRC=/dev/null
+  if [ -f "$W" ]; then
+    # N starts as a copy of .wiz, mode bits and all; the edit reads the copy, and .wiz must still match it at the rename
+    cp -p "$W" "$N" || { echo 'ERROR: could not copy .wiz' >&2; exit 1; }
+    SRC=$N
+    BOM=$(head -c 3 "$N" | od -An -tx1 | tr -d ' \n')
+    [ "$BOM" != efbbbf ] || refuse '.wiz starts with a byte-order mark'
+  else
+    # a new .wiz gets the mode bits the umask gives any new file
+    chmod =rw "$N" || { echo 'ERROR: could not create .wiz' >&2; exit 1; }
+  fi
   S=$(MODE=$1 CATEGORY=$CATEGORY RULE=$RULE P=$P NOTE=$NOTE OUT=$T awk '
     function stop(why) { printf "refused: line %d of .wiz %s\n", NR, why; bad = 1; exit }
     function pad(n,  s) { s = ""; while (length(s) < n) s = s " "; return s }
@@ -257,8 +265,12 @@ wiz_entry() (
       }') || { echo 'ERROR: could not read the blame of .wiz' >&2; exit 1; }
   fi
   case $S in
-    added) cat "$T" > "$W" || { echo 'ERROR: could not write .wiz' >&2; exit 1; } ;;
-    removed) if [ -s "$T" ]; then cat "$T" > "$W"; else rm -f -- "$W"; fi || { echo 'ERROR: could not write .wiz' >&2; exit 1; } ;;
+    added|removed)
+      # a change another writer made to .wiz after it was read stays as that writer left it
+      if [ "$SRC" = "$N" ]; then cmp -s "$N" "$W" 2>/dev/null; else [ ! -e "$W" ] && [ ! -L "$W" ]; fi \
+        || refuse '.wiz changed after the snippet read it'
+      if [ -s "$T" ]; then cat "$T" > "$N" && mv -f "$N" "$W"; else rm -f -- "$W"; fi \
+        || { echo 'ERROR: could not write .wiz' >&2; exit 1; } ;;
   esac
   printf '%s\n' "$S"
 )
@@ -292,6 +304,15 @@ above the base whose subject is
 branch fails that, and so does one a person wrote, changed or put back: blame
 gives each line to the last commit that wrote it.
 
+The snippet writes the new `.wiz` to a file beside it, named `.wiz.` and six
+random characters, with the mode bits of `.wiz`, or of any new file when
+there is no `.wiz` yet. It then renames that file over `.wiz` in one step, so
+an interruption leaves the old `.wiz` or the new one, whole. Just before the
+rename it checks that `.wiz` still holds what it read; a change another writer
+made since then gets a refusal and stays as that writer left it. A kill the
+shell cannot trap can leave the file beside `.wiz` behind: it is untracked,
+and deleting it leaves `.wiz` as it is.
+
 It prints one line:
 
 | It prints | What happened |
@@ -300,11 +321,12 @@ It prints one line:
 | `present` | `.wiz` already holds that rule ID with that path, written with or without its leading `/`. Nothing changed. |
 | `removed` | With `remove`: the entry's three lines are gone, and so is each key above them that they left empty. A `.wiz` with nothing left in it is deleted. |
 | `absent` | With `remove`: `.wiz` holds no such entry. Nothing changed. |
-| `refused: <why>` | Nothing changed. A part failed its check, `.wiz` is not a file the snippet edits, or with `remove` the entry is not one this branch added. The snippet edits plain block YAML: one `key:` to a line, indented with spaces. A tab, a carriage return, a byte-order mark, a flow mapping, a list, an anchor, alias, tag or merge key, uneven indentation, or a key repeated on the way to the entry gets a refusal that names the line. |
+| `refused: <why>` | Nothing changed. A part failed its check, `.wiz` is not a file the snippet edits, `.wiz` changed after the snippet read it, or with `remove` the entry is not one this branch added. The snippet edits plain block YAML: one `key:` to a line, indented with spaces. A tab, a carriage return, a byte-order mark, a flow mapping, a list, an anchor, alias, tag or merge key, uneven indentation, or a key repeated on the way to the entry gets a refusal that names the line. |
 
 When a step of its own fails, such as reading or writing `.wiz` or running
-`git blame`, it prints an `ERROR` to standard error in place of that line and
-exits 1. STOP and raise that ERROR, naming the entry.
+`git blame`, it prints an `ERROR` to standard error in place of that line,
+leaves `.wiz` as it was, and exits 1. STOP and raise that ERROR, naming the
+entry.
 
 ## Committing an entry
 
@@ -319,9 +341,14 @@ git rev-parse HEAD
 
 One commit per finding, holding `.wiz` and nothing else. It follows the rules
 SKILL.md's *Collect the edits* gives a fix's commit: a failed `git add` or
-`git commit` is a STOP with an ERROR. Record the hash against the finding, and
-write the entry down, with its category, rule ID, path and commit, as one this
-run added.
+`git commit` is a STOP with an ERROR, and the change stays uncommitted in
+`.wiz` for a person. When the commit was to add an entry, the ERROR names the
+entry and the finding's thread URL, and says that the thread is already
+resolved: the person commits the entry, or takes it out of `.wiz` and reopens
+the thread so the finding comes back to a run. A later run leaves the entry
+to them: check 5 turns away a `.wiz` with uncommitted changes. Record the hash
+against the finding, and write the entry down, with its category, rule ID,
+path and commit, as one this run added.
 
 ## An entry without effect
 
