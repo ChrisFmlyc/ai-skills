@@ -69,6 +69,8 @@ Every file an agent reads is written green-field, as if fresh, so it carries its
 - When two passages disagree, settle which is right and keep only that one.
 - After an edit, re-read the whole file, and every file that restates the same contract, for these faults.
 
+Claude Code replaces `$0`, `$1`, `$2` and so on in a `SKILL.md` body with the words of the invocation's arguments before the agent reads it. In a skill body, write a shell positional parameter as `${1}` and an awk field as `$(1)`, which reach the agent as written. `grep -nE '\$[0-9]' plugins/*/skills/*/SKILL.md` prints nothing.
+
 ### When changing a GitHub or GitLab path
 
 `codereview` drives GitHub pull requests through `gh` and GitLab merge requests through `glab`, and the `repo` skills that touch a forge serve the same two hosts. A change to one host's flow — host detection, the guardrail checks, thread listing, reply and resolve, the wait for a review, the push — is weighed for the other host in the same PR. Make the matching change where the other host has that step. Where it has none, the PR description names the host and says why.

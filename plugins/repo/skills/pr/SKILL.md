@@ -2,7 +2,7 @@
 name: pr
 description: Invoke immediately before opening a Pull Request (PR) or GitLab merge request (MR), before running gh pr create or glab mr create. /repo:pr turns the drafted title and body into a conventional-commit title that works as the squash-merge commit and changelog line, and a body that says what changed and why, then runs both through /unslop; if /unslop is not installed it stops, tells the user how to install it, and resumes once it is. It never opens the PR, never pushes, never changes code, and never returns text that has not been through /unslop.
 metadata:
-  version: "0.3.0"
+  version: "0.3.1"
 ---
 
 # repo:pr — title and body for a squash-merged Pull Request (PR)
@@ -60,17 +60,17 @@ The snippet finds the default branch whether or not there is a target, because s
 target=""
 remote=origin
 url=$(git remote get-url "$remote")
-default=$(git ls-remote --symref "$remote" HEAD 2>/dev/null | awk -v r="$remote/" '$1 == "ref:" { sub("^refs/heads/", r, $2); print $2; found = 1; exit } END { exit !found }' \
+default=$(git ls-remote --symref "$remote" HEAD 2>/dev/null | awk -v r="$remote/" '$(1) == "ref:" { sub("^refs/heads/", r, $(2)); print $(2); found = 1; exit } END { exit !found }' \
   || git symbolic-ref --short "refs/remotes/$remote/HEAD" 2>/dev/null \
   || gh repo view "$url" --json defaultBranchRef -q "\"$remote/\" + .defaultBranchRef.name" 2>/dev/null \
   || glab repo view "$url" --output json 2>/dev/null | jq -r --arg r "$remote/" '.default_branch // empty | $r + .' 2>/dev/null)
-tracked() {  # refresh remote-tracking ref $1 from $remote and print it; keep the local ref, with a warning, when the fetch fails
-  [ -n "$1" ] || return 1
-  if ! git fetch --quiet "$remote" "+refs/heads/${1#"$remote/"}:refs/remotes/$1" 2>/dev/null; then
-    git rev-parse --verify --quiet "$1^{commit}" >/dev/null || return 1
-    echo "WARNING: could not fetch ${1#"$remote/"} from $remote; using the local ref $1, which may be behind the remote" >&2
+tracked() {  # refresh remote-tracking ref ${1} from $remote and print it; keep the local ref, with a warning, when the fetch fails
+  [ -n "${1}" ] || return 1
+  if ! git fetch --quiet "$remote" "+refs/heads/${1#"$remote/"}:refs/remotes/${1}" 2>/dev/null; then
+    git rev-parse --verify --quiet "${1}^{commit}" >/dev/null || return 1
+    echo "WARNING: could not fetch ${1#"$remote/"} from $remote; using the local ref ${1}, which may be behind the remote" >&2
   fi
-  echo "$1"
+  echo "${1}"
 }
 default=$(tracked "$default")
 if [ -n "$target" ]; then base=$(tracked "$remote/${target#"$remote/"}"); else base=$default; fi
