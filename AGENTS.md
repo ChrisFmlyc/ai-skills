@@ -83,7 +83,7 @@ A skill gives a capable agent what it cannot work out for itself:
 ### How much to do and how much to check
 
 - Do what was asked. List other work you notice at the end of your reply, and leave it alone.
-- Run the checks for what you changed, once, after your last edit to it. A check that passes needs no second run.
+- Run the checks for what you changed after your last edit to it. One passing run of each is enough, except for the branch-policy hook and any snippet that fetches, pushes or writes a file, which earn as much checking as it takes to be sure.
 
   | You changed | Check |
   |---|---|
@@ -92,7 +92,7 @@ A skill gives a capable agent what it cannot work out for itself:
   | a `SKILL.md` body | the `grep` in § Writing skills and agent docs |
   | the wording of any agent file | the re-read in § Writing skills and agent docs |
 
-- The branch-policy hook, and any snippet that fetches, pushes or writes a file, earn as much checking as it takes to be sure.
+- When a check fails, fix the cause and run it again. When the cause was transient, such as a network timeout, run it again as it stands.
 - Judge an objection from a review bot or another agent yourself, against the code. Act on it when it holds. When it does not, say why and carry on.
 
 ### When changing a GitHub or GitLab path
