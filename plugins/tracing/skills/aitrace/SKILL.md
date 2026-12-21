@@ -95,9 +95,10 @@ const traceId = getTraceId(res); // keep if you'll correlate feedback/logs later
 // Workflows: await run.start({ inputData, ...withUser(userId, sessionId) });
 ```
 Pass the app's own opaque user ID, never an email, name or phone number: PostHog
-stores it on a person record, under the project's region and retention settings.
-Ask the human before turning attribution on. Without it, traces are `anonymous`,
-which still validates.
+stores it on a person record in the project's region and keeps that record until
+someone deletes it, whatever the project's event retention period. Ask the human
+before turning attribution on. Without it, traces are `anonymous`, which still
+validates.
 
 ### 6. Errors & evaluations
 - **Errors:** let agent failures propagate (or rethrow after handling) so the
