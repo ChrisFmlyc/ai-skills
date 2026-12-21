@@ -3,7 +3,7 @@ name: aitrace
 description: Invoke when a Mastra (TypeScript) project needs native PostHog AI tracing wired in and validated end to end. It wires the connector, users and sessions, errors and sampling, then runs a read-back confirming $ai_* traces actually landed. It never starts on its own, because it installs dependencies and edits your Mastra instance; type /tracing:aitrace to run it.
 disable-model-invocation: true
 metadata:
-  version: "0.2.2"
+  version: "0.3.0"
 ---
 
 # tracing:aitrace — native PostHog AI tracing for Mastra, wired and validated
@@ -94,7 +94,10 @@ const res = await agent.generate(input, withUser(userId, sessionId));
 const traceId = getTraceId(res); // keep if you'll correlate feedback/logs later
 // Workflows: await run.start({ inputData, ...withUser(userId, sessionId) });
 ```
-Without this, traces are `anonymous`.
+Pass the app's own opaque user ID, never an email, name or phone number: PostHog
+stores it on a person record, under the project's region and retention settings.
+Ask the human before turning attribution on. Without it, traces are `anonymous`,
+which still validates.
 
 ### 6. Errors & evaluations
 - **Errors:** let agent failures propagate (or rethrow after handling) so the
@@ -105,7 +108,10 @@ Without this, traces are `anonymous`.
 
 ### 7. VALIDATE — mandatory; not done until traces land
 1. **Typecheck/build** so the wiring compiles (`npm run typecheck` / `tsc --noEmit`). Fix type errors.
-2. **Emit a trace:** run the agent once for real, ensuring the process flushes
+2. **Emit a trace:** this runs the real agent, which spends model tokens and can
+   call its live tools. List the tools it can call first. If any of them sends,
+   writes or pays for something, ask the human which input or environment is safe
+   to use. Then run it once, ensuring the process flushes
    (`await mastra.shutdown()` on short-lived scripts — see lessons).
 3. **Read it back** through the PostHog MCP when it is connected and
    authenticated (see below). When the MCP is not connected or its
@@ -115,7 +121,10 @@ Without this, traces are `anonymous`.
    POSTHOG_PERSONAL_API_KEY=phx_… POSTHOG_PROJECT_ID=<id> \
      npx tsx@4.23.15 ${CLAUDE_PLUGIN_ROOT}/resources/aitrace/validate-trace.ts
    ```
-   PASS = `$ai_generation` events found. FAIL prints the likely cause. With
+   PASS = `$ai_generation` events found. FAIL prints the likely cause. If the
+   first read finds nothing, wait a minute for ingestion (lesson 8) and read
+   once more. A second empty read is a FAIL: check the region and the flush
+   (lessons 3 and 4) before you emit another trace. With
    neither an authenticated MCP nor a personal key, say so and tell the human
    to check **AI engineering → Traces** — don't claim success you didn't verify.
 

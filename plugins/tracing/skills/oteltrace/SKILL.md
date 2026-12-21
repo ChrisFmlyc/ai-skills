@@ -3,7 +3,7 @@ name: oteltrace
 description: Invoke when an app in any language needs application observability — logs, distributed traces, errors and liveness metrics. It instruments the app with OpenTelemetry and exports those signals to PostHog. It never does LLM tracing (that is /tracing:aitrace), and never starts on its own, because it rewrites every logging call in the project; type /tracing:oteltrace to run it.
 disable-model-invocation: true
 metadata:
-  version: "0.4.1"
+  version: "0.5.0"
 ---
 
 # tracing:oteltrace — OpenTelemetry logs + distributed traces for PostHog
@@ -64,6 +64,10 @@ does.
 - **Get the PostHog project API key** — prompt the human (see Step 11). This is the one
   hard-required value.
 - **Read this project's conventions** — match its module/layout/style.
+
+This is a long job, so keep the human able to follow it. After the audit (Step 2), say in a
+sentence or two what you found and what you plan to change. From then on, give a short
+update when you start a step, change the plan or launch something slow.
 
 ## Steps
 
@@ -202,8 +206,9 @@ interpolated strings into attributes as you go (§0). Where a call is really a m
 a span (§4).
 
 This is **agent-driven**, not a mechanical codemod — you read each call's intent and emit
-the equivalent. Because you can occasionally get one wrong, it is **bounded by a safety
-net**:
+the equivalent. Change the logging call and leave the code around it as it is; list any
+other problem you notice in your final report. Because you can occasionally get one wrong,
+the migration is **bounded by a safety net**:
 1. **Change report** — list every rewritten site (file, before → after, level + field mapping).
 2. **Flag, don't guess** — surface genuinely ambiguous sites for human review rather than a silent rewrite.
 3. **Verify** — assert **no logging call remains outside the route chosen in Step 4** AND the project still **builds + tests pass**.
@@ -287,6 +292,10 @@ throw inside a real operation and assert the span carries the `exception` event 
 ERROR status, the log carries both ids, and the counter incremented — then kill the
 process and confirm those records still arrived.
 
+Run the project's full build and test suite at two points: after the Step 8 migration, and
+here once everything is in. In between, run only the tests for what you just changed. A
+suite that passes needs no second run, and one that fails runs again after the fix.
+
 Then do an opt-in live check (`OTEL_LIVE_VERIFY=1`) that exports to real PostHog and reads
 the data back. **Tests passing is not evidence the data landed — not done until both logs
 and a trace are visible in PostHog.**
@@ -331,4 +340,5 @@ including one per suppression/redaction/gate, each verified by reverting it — 
 project's real deps.
 
 Report against the standard's §11 reporting rules. Tell the human exactly what landed in
-PostHog, what to alert on (counter absence), and how to lower the sampler ratio in PRD.
+PostHog, what you could not check, what to alert on (counter absence), and how to lower the
+sampler ratio in PRD.

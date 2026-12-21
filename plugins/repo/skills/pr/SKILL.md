@@ -2,7 +2,7 @@
 name: pr
 description: Invoke immediately before opening a Pull Request (PR) or GitLab merge request (MR), before running gh pr create or glab mr create. /repo:pr turns the drafted title and body into a conventional-commit title that works as the squash-merge commit and changelog line, and a body that says what changed and why, then runs both through /unslop; if /unslop is not installed it stops, tells the user how to install it, and resumes once it is. It never opens the PR, never pushes, never changes code, and never returns text that has not been through /unslop.
 metadata:
-  version: "0.3.1"
+  version: "0.4.0"
 ---
 
 # repo:pr — title and body for a squash-merged Pull Request (PR)
@@ -198,7 +198,7 @@ If `/unslop` broke one of these, put that part back from your step 4 or 5 text. 
 
 ## 8. Hand it back
 
-Return the title and body to the calling agent, and say in one line what changed, for example `retitled to fix(repo): …, dropped 4 headings and a checklist; unslop rewrote 2 sentences`. Add any `WARNING:` line the step 2 snippet printed.
+Return the title and body to the calling agent, and say in one line what changed, for example `retitled to fix(repo): …, dropped 4 headings and a checklist; unslop rewrote 2 sentences`. Name each claim you dropped because the diff gives no evidence for it, such as a test run, so the calling agent can send it back with the evidence. Add any `WARNING:` line the step 2 snippet printed.
 
 Then stop. The calling agent opens the PR with your text.
 

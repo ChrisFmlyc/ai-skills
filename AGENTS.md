@@ -71,6 +71,30 @@ Every file an agent reads is written green-field, as if fresh, so it carries its
 
 Claude Code replaces `$0`, `$1`, `$2` and so on in a `SKILL.md` body with the words of the invocation's arguments before the agent reads it. In a skill body, write a shell positional parameter as `${1}` and an awk field as `$(1)`, which reach the agent as written. `grep -nE '\$[0-9]' plugins/*/skills/*/SKILL.md` prints nothing.
 
+A skill gives a capable agent what it cannot work out for itself:
+
+- **The outcome and its check.** Say what finished looks like and how the agent proves it, such as a passing test, a count or a read-back. Leave the route open, and write out steps where their order, an exact command or a guardrail matters.
+- **How much checking.** Name the checks, how many times each one runs, and when to stop. A risky change, such as a migration, earns as much checking as it takes to be sure.
+- **The edge of the task.** Say what stays as it is, and have the agent report other work it notices instead of doing it.
+- **What a subagent needs.** A subagent knows only its prompt. Give it the goal, what its work is judged on, the rules word for word, and the fact that nobody will answer a question.
+- **Sources that disagree.** When a skill reads more than one source, such as a draft and a diff, have it report what does not match.
+- **Slow work.** Have the agent say what it is starting before a long wait, so a quiet terminal does not look like a stall.
+
+### How much to do and how much to check
+
+- Do what was asked. List other work you notice at the end of your reply, and leave it alone.
+- Run the checks for what you changed, once, after your last edit to it. A check that passes needs no second run.
+
+  | You changed | Check |
+  |---|---|
+  | a tagged snippet in `codereview` | the snippet tests in § When changing a GitHub or GitLab path |
+  | `plugins/repo/hooks/` | `python3 -m unittest discover -s plugins/repo/hooks` |
+  | a `SKILL.md` body | the `grep` in § Writing skills and agent docs |
+  | the wording of any agent file | the re-read in § Writing skills and agent docs |
+
+- The branch-policy hook, and any snippet that fetches, pushes or writes a file, earn as much checking as it takes to be sure.
+- Judge an objection from a review bot or another agent yourself, against the code. Act on it when it holds. When it does not, say why and carry on.
+
 ### When changing a GitHub or GitLab path
 
 `codereview` drives GitHub pull requests through `gh` and GitLab merge requests through `glab`, and the `repo` skills that touch a forge serve the same two hosts. A change to one host's flow — host detection, the guardrail checks, thread listing, reply and resolve, the wait for a review, the push — is weighed for the other host in the same PR. Make the matching change where the other host has that step. Where it has none, the PR description names the host and says why.
