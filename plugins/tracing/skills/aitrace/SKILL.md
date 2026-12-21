@@ -11,14 +11,14 @@ metadata:
 The principle: the human calls `/tracing:aitrace` and you do everything needed
 to make a Mastra app emit correct PostHog AI traces — install the connector, drop
 in the master code, wire it into the `Mastra` instance, set env, and then **prove
-it works** by running the agent and reading the traces back from PostHog. The
+it works** by running the agent and reading its trace back from PostHog. The
 human should not have to know `@mastra/posthog` internals; calling the skill is
 the whole job.
 
 Bundled master code, which encodes the correct config, fail-fast checks and
 helpers:
 - `${CLAUDE_PLUGIN_ROOT}/resources/aitrace/mastra-posthog.ts` — `buildPostHogObservability()` + `withUser()` / `withSession()` / `getTraceId()`.
-- `${CLAUDE_PLUGIN_ROOT}/resources/aitrace/validate-trace.ts` — reads traces back from PostHog to confirm ingestion (cache-busting baked in — see lessons).
+- `${CLAUDE_PLUGIN_ROOT}/resources/aitrace/validate-trace.ts` — reads one trace back from PostHog by its ID to confirm ingestion (cache-busting baked in — see lessons).
 
 ## What this skill delivers (and what it does NOT)
 
@@ -91,7 +91,7 @@ Add to `.env.example` if present; confirm `.env` is gitignored.
 ```ts
 import { withUser, getTraceId } from './mastra-posthog';
 const res = await agent.generate(input, withUser(userId, sessionId));
-const traceId = getTraceId(res); // keep if you'll correlate feedback/logs later
+const traceId = getTraceId(res); // step 7 reads the trace back by this ID; it also correlates feedback/logs
 // Workflows: await run.start({ inputData, ...withUser(userId, sessionId) });
 ```
 Pass the app's own opaque user ID, never an email, name or phone number: PostHog
@@ -107,27 +107,33 @@ validates.
   engineering → Evaluations): pick a sample rate + judge prompt; `$ai_evaluation`
   then attaches to the generations you're now emitting. No code.
 
-### 7. VALIDATE — mandatory; not done until traces land
+### 7. VALIDATE — mandatory; not done until the trace you emit lands
 1. **Typecheck/build** so the wiring compiles (`npm run typecheck` / `tsc --noEmit`). Fix type errors.
 2. **Emit a trace:** this runs the real agent, which spends model tokens and can
    call its live tools. List the tools it can call first. If any of them sends,
    writes or pays for something, ask the human which input or environment is safe
-   to use. Then run it once, ensuring the process flushes
-   (`await mastra.shutdown()` on short-lived scripts — see lessons).
-3. **Read it back** through the PostHog MCP when it is connected and
-   authenticated (see below). When the MCP is not connected or its
-   authentication fails, run the REST script, which needs a personal `phx_` key
-   and no auth flow:
+   to use. Then run it once, printing `getTraceId(result)` and ensuring the
+   process flushes (`await mastra.shutdown()` on short-lived scripts — see
+   lessons). An undefined ID means the run was not traced: check the wiring and
+   `sampleRate`.
+3. **Read that trace back by its ID** through the PostHog MCP when it is
+   connected and authenticated (see below): count the `$ai_generation` events
+   whose `properties.$ai_trace_id` equals the ID. When the MCP is not connected
+   or its authentication fails, run the REST script, which makes the same check
+   and needs a personal `phx_` key and no auth flow:
    ```
+   MASTRAHOG_TRACE_ID=<trace-id> \
    POSTHOG_PERSONAL_API_KEY=phx_… POSTHOG_PROJECT_ID=<id> \
      npx tsx@4.23.15 ${CLAUDE_PLUGIN_ROOT}/resources/aitrace/validate-trace.ts
    ```
-   PASS = `$ai_generation` events found. FAIL prints the likely cause. If the
-   first read finds nothing, wait a minute for ingestion (lesson 8) and read
-   once more. A second empty read is a FAIL: check the region and the flush
-   (lessons 3 and 4) before you emit another trace. With
-   neither an authenticated MCP nor a personal key, say so and tell the human
-   to check **AI engineering → Traces** — don't claim success you didn't verify.
+   PASS = at least one `$ai_generation` event carries that trace ID; other
+   generations in the project come from other runs. The script's FAIL prints the
+   likely cause. If the first read finds nothing, wait a minute for ingestion
+   (lesson 8) and read the same ID once more. A second empty read is a FAIL:
+   check the region and the flush (lessons 3 and 4) before you emit another
+   trace. With neither an authenticated MCP nor a personal key, say so and tell
+   the human to look for that trace ID in **AI engineering → Traces** — don't
+   claim success you didn't verify.
 
 Report: what you wired, validator PASS/FAIL, and the honest caveat
 (Tools/Sentiment/message-content not populated — connector limitation).
