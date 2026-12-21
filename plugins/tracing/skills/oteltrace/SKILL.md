@@ -292,9 +292,9 @@ throw inside a real operation and assert the span carries the `exception` event 
 ERROR status, the log carries both ids, and the counter incremented — then kill the
 process and confirm those records still arrived.
 
-Run the project's full build and test suite at two points: after the Step 8 migration, and
-here once everything is in. In between, run only the tests for what you just changed. A
-suite that passes needs no second run, and one that fails runs again after the fix.
+Run the project's full build and test suite at each of two points: after the Step 8
+migration, and here once everything is in. One passing run completes that point; a failing
+run is fixed and run again. In between, run only the tests for what you just changed.
 
 Then do an opt-in live check (`OTEL_LIVE_VERIFY=1`) that exports to real PostHog and reads
 the data back. **Tests passing is not evidence the data landed — not done until both logs
