@@ -357,6 +357,8 @@ Any of these stops the loop. Raise an ERROR and give the reason — which one fi
 
 ERROR stops the loop. WARNING does not — it means something did not go to plan but the cycle carries on. Pass every WARNING through to your report.
 
+Whichever step stops the loop, end its ERROR with every `Noticed, not changed:` line `/codereview:fix` has returned during the loop, in a report or in an ERROR of its own, each problem once.
+
 ## Report
 
 One line, with no table and no breakdown per finding:

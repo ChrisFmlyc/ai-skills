@@ -742,6 +742,8 @@ WARNING: <what did not go to plan>.
 
 Repeat the `Finding #<n>` block(s) once per `no-thread` row, the `no .wiz entry attempted` line once per finding, the `.wiz entry removed` line once per entry, and the `Noticed, not changed:` line once per problem. Omit any block or line when there is nothing to report under it.
 
+Every STOP or ERROR that comes after a subagent has returned, whichever step raises it, ends with the `Noticed, not changed:` line for each problem returned as `noticed` so far, so those problems reach the caller when the run stops short of this report.
+
 **Done means every finding ended as `fixed`, `commented`, `false-positive` or `no-thread`.** Never leave one unaccounted for, and never report done while any finding is still open. A `missing-files` or `needs-files` answer is not an ending — re-target it, send it out again, or route it to Path B. An `error` answer is not one either: it ends the run in its ERROR, as *If a subagent returns `error`* says.
 
 ## Never do this
