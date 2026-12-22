@@ -92,7 +92,7 @@ A skill gives a capable agent what it cannot work out for itself:
   | a `SKILL.md` body | the `grep` in § Writing skills and agent docs |
   | the wording of any agent file | the re-read in § Writing skills and agent docs |
 
-- When a check fails, fix the cause and run it again. When the cause was transient, such as a network timeout, run it again as it stands.
+- When a check fails, fix the cause and run it again. When the cause was transient, such as a network timeout, run it again as it stands, up to twice. If both reruns fail that way too, stop and report which check is blocked and why.
 - Judge an objection from a review bot or another agent yourself, against the code. Act on it when it holds. When it does not, say why and carry on.
 
 ### When changing a GitHub or GitLab path
