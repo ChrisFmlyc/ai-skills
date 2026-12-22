@@ -64,10 +64,13 @@ does.
 - **Get the PostHog project API key** — prompt the human (see Step 11). This is the one
   hard-required value.
 - **Read this project's conventions** — match its module/layout/style.
+- **Run the project's full build and test suite once, before your first edit**, and keep
+  each failure with its error. This is the baseline that tells old failures from yours in
+  Step 12.
 
-This is a long job, so keep the human able to follow it. After the audit (Step 2), say in a
-sentence or two what you found and what you plan to change. From then on, give a short
-update when you start a step, change the plan or launch something slow.
+This is a long job, so keep the human able to follow it. Give a short update when you start
+a step, change the plan or launch something slow. After the audit (Step 2), also say in a
+sentence or two what you found and what you plan to change.
 
 ## Steps
 
@@ -211,7 +214,7 @@ other problem you notice in your final report. Because you can occasionally get 
 the migration is **bounded by a safety net**:
 1. **Change report** — list every rewritten site (file, before → after, level + field mapping).
 2. **Flag, don't guess** — surface genuinely ambiguous sites for human review rather than a silent rewrite.
-3. **Verify** — assert **no logging call remains outside the route chosen in Step 4** AND the project still **builds + tests pass**.
+3. **Verify** — assert **no logging call remains outside the route chosen in Step 4** AND the project's **full build and test suite passes**, as Step 12 counts a pass.
 
 ### 9. Errors — status, exception events, and the last-gasp flush
 
@@ -293,8 +296,15 @@ ERROR status, the log carries both ids, and the counter incremented — then kil
 process and confirm those records still arrived.
 
 Run the project's full build and test suite at each of two points: after the Step 8
-migration, and here once everything is in. One passing run completes that point; a failing
-run is fixed and run again. In between, run only the tests for what you just changed.
+migration, and here once everything is in. One passing run completes that point. Between
+full runs, run only the tests for what you just changed.
+
+When a full run fails, compare each failure with the Preflight baseline:
+
+- **Your changes caused it:** fix it and run again.
+- **It was already there**, failing the same way in the baseline: leave it as it is and list
+  it once, with the other problems in your final report. A run with no other failure counts
+  as passing.
 
 Then do an opt-in live check (`OTEL_LIVE_VERIFY=1`) that exports to real PostHog and reads
 the data back. **Tests passing is not evidence the data landed — not done until both logs
@@ -316,7 +326,7 @@ checking the data arrived (Step 12).
 - Never let a span attribute or log line carry a bearer credential — audit the trace and log pipelines separately.
 - Never call an exporter (or any IO/clock/random) inside a sandboxed execution context (e.g. a Temporal workflow) — export from the host process via the sanctioned Sink.
 - Never echo, commit, or log the API key; only write it to a gitignored `.env` / existing env var.
-- Never silently rewrite logging — always emit the change report + flag ambiguous sites + verify no residual + build green.
+- Never silently rewrite logging — always emit the change report + flag ambiguous sites + verify no residual + a passing full build and test run (Step 12).
 - Never let telemetry throw out of bootstrap — fail soft to console-only.
 - Never let a process exit without flushing (crash, rejection, SIGTERM, SIGINT) — and never let the flush block shutdown without a timeout.
 - Never promise PostHog Error Tracking issues from OTLP alone — that needs the PostHog SDK's `captureException`, which is opt-in.
@@ -337,8 +347,8 @@ up as an exception event + ERROR status + a correlated log + a counter, and surv
 because every exit path flushes; both pipelines are redacted; the env vars are documented and
 the `phc_` key is set safely; and the tests —
 including one per suppression/redaction/gate, each verified by reverting it — pass against the
-project's real deps.
+project's real deps, as Step 12 counts a pass.
 
 Report against the standard's §11 reporting rules. Tell the human exactly what landed in
-PostHog, what you could not check, what to alert on (counter absence), and how to lower the
-sampler ratio in PRD.
+PostHog, what you could not check, the other problems you noticed and left alone, what to
+alert on (counter absence), and how to lower the sampler ratio in PRD.
