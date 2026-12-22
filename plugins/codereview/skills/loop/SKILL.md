@@ -2,7 +2,7 @@
 name: loop
 description: Invoke to drive outstanding code review findings to zero on a GitHub Pull Request (PR) or a GitLab merge request (MR); on GitLab it acts only on the listed review-bot accounts. /codereview:loop waits until every review bot has reviewed the latest push, hands the open findings to /codereview:fix, comments on and resolves threads that fix already resolved in code, merges the base branch in when the PR falls behind it, pushes, and repeats until no bot finding is open. It never edits code to fix a finding itself; /codereview:fix does that.
 metadata:
-  version: "0.12.1"
+  version: "0.13.0"
 ---
 
 # codereview:loop — cycle a Pull Request (PR) until all findings are fixed
@@ -305,6 +305,8 @@ Then write down every finding it reported as `fixed` — the thread, the commit 
 
 Write down every `false-positive` too — the thread URL, the entry's category, rule ID and file, the reason and the commit hash — and every `.wiz` entry it reports removing. Step 2 reads the marks from the next cycle on, and the report lists them.
 
+Keep its `Noticed, not changed:` lines for the report too. They are problems a subagent saw outside its finding, so they are neither findings to count nor work for this loop.
+
 ## 7. Push
 
 Check you are still on the PR's branch first. `/codereview:fix` runs subagents in this checkout and commits their edits, so do not assume the checkout is where you left it:
@@ -355,6 +357,8 @@ Any of these stops the loop. Raise an ERROR and give the reason — which one fi
 
 ERROR stops the loop. WARNING does not — it means something did not go to plan but the cycle carries on. Pass every WARNING through to your report.
 
+Whichever step stops the loop, end its ERROR with every `Noticed, not changed:` line `/codereview:fix` has returned during the loop, in a report or in an ERROR of its own, each problem once.
+
 ## Report
 
 One line, with no table and no breakdown per finding:
@@ -375,6 +379,8 @@ Under it, one line for every `.wiz` entry `/codereview:fix` added during the loo
 ```
 WARNING: .wiz entry <category> <rule ID> on <path> is unproven at <head commit>. It matched once <scanner> counts no findings on a head that carries it, and matched nothing if Wiz reopens <thread URL>. Whether Wiz leaves a finding its entry matched out of that count is untested, and the count includes every other <category> finding on the MR.
 ```
+
+Last, list every `Noticed, not changed:` line `/codereview:fix` reported during the loop, each problem once, for a person to decide on.
 
 ## Never do this
 
