@@ -1,29 +1,38 @@
 ---
 name: sync
-description: Invoke after a Pull Request (PR) merges, or when a skill that owns a post-merge step hands off to it. /repo:sync switches to the default branch (main/master), fetches with prune, fast-forwards to origin, deletes the just-merged local feature branch, and reports "Ready." so the next branch starts fully in sync; it aborts on a dirty working tree or a detached HEAD rather than discarding anything, and it never pushes.
+description: Invoke after a Pull Request (PR) merges, or when a skill that owns a post-merge step hands off to it. With no arguments, /repo:sync switches to the default branch (main/master), fetches with prune, fast-forwards to origin, deletes the just-merged local feature branch, and reports "Ready." so the next branch starts fully in sync; it aborts on a dirty working tree or a detached HEAD rather than discarding anything. With --remove <branch> [<branch> ...], it removes the worktree and local branch of each named branch whose PR is merged, or that was never pushed and is empty, and says why it keeps any other. It never pushes and never deletes a remote branch.
 metadata:
-  version: "0.4.1"
+  version: "0.5.0"
 ---
 
-# repo:sync — post-merge branch reset
+# repo:sync — post-merge branch reset and worktree cleanup
 
-The user has just had a PR squash-merged into the default branch on GitHub, or a merge request (MR) on GitLab, and the remote feature branch was deleted. This skill brings the local checkout into the same state and leaves a clear-context handoff for the next prompt.
+The skill has two modes:
+
+- **`/repo:sync`**: the user has just had a PR squash-merged into the default branch on GitHub, or a merge request (MR) on GitLab, and the remote feature branch was deleted. This mode brings the local checkout into the same state and leaves a clear-context handoff for the next prompt. Follow § The flow.
+- **`/repo:sync --remove <branch> [<branch> ...]`**: the named branches are finished with. This mode removes their worktrees and local branches. Follow § Remove named branches.
 
 ## Who may invoke this
 
 Either the user typing `/repo:sync`, or a skill that owns a post-merge step and delegates to it rather than hand-rolling the equivalent git commands. Delegation is the point: the whole reason this skill exists is so post-merge cleanup has exactly one implementation.
 
-It is safe to delegate to because every genuinely destructive path is already refused, not automated. The skill aborts on a dirty working tree and on a detached HEAD, and it warns instead of deleting when a feature branch holds more local commits than a squash-merge would explain. Those refusals belong to the user; a caller must surface them verbatim and stop, never auto-stash, auto-discard, or retry around them.
+A skill that owns the post-merge step calls either mode without asking the user again. For `--remove`, it names the branches its own work used.
+
+It is safe to delegate to because it refuses to discard a change git reports or a commit that is nowhere else. Files git ignores are outside that: `--remove` deletes them with the worktree (§ Remove named branches), so a caller whose worktrees hold an ignored file worth keeping copies it out first.
+
+- **With no arguments**, the skill aborts on a dirty working tree and on a detached HEAD, and it warns instead of deleting when a feature branch holds more local commits than a squash-merge would explain. Those refusals belong to the user; a caller must surface them verbatim and stop, never auto-stash, auto-discard, or retry around them.
+- **With `--remove`**, a branch that fails a check is kept. That is a normal result: the caller passes the list on, reasons included, and carries on with its own work.
 
 ## Non-goals (do not do these)
 
-- No push, force-push, amend, or rebase.
+- No push, force-push, amend, or rebase, and no deleting a remote branch.
 - No history rewrites on the default branch.
-- No `git reset --hard`, no `git clean -fd`, no destructive working-tree commands.
+- No `git reset --hard`, no `git clean -fd`, no `git worktree remove --force`, no destructive working-tree commands.
+- No sweep of the repo's branches or worktrees. Each mode touches only the branch it is on or the branches it is given.
 
 ## The flow
 
-Run these in order. If any step fails, stop and surface the error verbatim. Do not paper over.
+With no arguments, run these in order. If any step fails, stop and surface the error verbatim. Do not paper over.
 
 ### 1. Detect the default branch
 
@@ -124,7 +133,7 @@ git checkout "$FEATURE_BRANCH"   # leave the user where they were
 
 The branch was created locally and never pushed. Treat like 4b — don't delete (might be WIP), but offer the explicit-delete command. Switch to default, pull, switch back.
 
-## Output format
+### 5. Report
 
 End with one tight summary the assistant uses as context for the next prompt. In every command printed for the user to copy, here and in 4a's warning, each branch name goes inside single quotes, with each `'` in the name written as `'\''`, so a name holding `$(…)` or backticks reaches git as plain text. Pick the variant that matches what actually happened:
 
@@ -144,13 +153,55 @@ End with one tight summary the assistant uses as context for the next prompt. In
 
 The single word "Ready." at the end is the handoff signal: the next user prompt is fresh work, not a continuation of the merged feature.
 
-## After the skill completes
-
 The user's next prompt describes the next piece of work. Branch creation is **not** part of `/repo:sync` — it ends at `Ready.` Defer to `/repo:newbranch`, which creates the branch and worktree for new work.
+
+## Remove named branches
+
+`/repo:newbranch` gives each piece of work its own worktree, and `--remove` clears it away afterwards. Run the script that ships with this skill once, with every branch in the one call:
+
+```bash
+bash '<skill-dir>/scripts/remove-worktrees.sh' --session-dir '<session-dir>' -- '<branch>' ['<branch>' …]
+```
+
+- `<skill-dir>` is the folder this `SKILL.md` is in.
+- `<session-dir>` is the absolute path of the folder this session was started in, as your environment gave it at the start. The shell may have moved since, so `pwd` is not the answer. If you cannot tell, ask.
+- Quote each value as step 5 of the flow says.
+
+The script works from the main checkout whichever folder you call it from. It leaves that checkout's branch, files and index alone, so the checkout can be dirty or in use by another session.
+
+It removes a branch and its worktree only when all of these hold:
+
+- **The work is finished**, in one of two ways:
+  - The host confirms, through `gh` or `glab`, that a PR from the branch is merged and none is open, and every local commit is in the merged PR's head commit. The comparison is with that commit because a squash-merge puts none of the branch's own commits on the default branch. A branch missing from the host proves nothing, and one still there blocks nothing.
+  - The branch was never pushed and has no commits of its own: the host has no PR from it, it is not on origin, and origin's default branch already holds every commit on it.
+- **The worktree holds nothing unsaved**: no uncommitted or untracked file, and no file git is told to ignore edits to.
+- **The folder is free**: it is not locked, is not the main checkout, and does not hold the folder this session was started in, the folder the script was called from, or another worktree.
+- **The branch is not the default branch.**
+
+**Ignored files are deleted with the worktree.** Git does not count an ignored file, such as a local `.env`, as a change, so it blocks nothing and goes when the folder goes.
+
+The script prints one line per branch and carries on after one it keeps:
+
+| Line starts with | Meaning |
+|---|---|
+| `removed` | the branch is deleted, and its worktree if it had one; the line gives the commit it was on, so `git branch -- '<branch>' <commit>` brings the branch back |
+| `gone` | there is no local branch or worktree with that name, which is fine |
+| `kept` | a check failed or git refused, and nothing was removed |
+| `partly` | the worktree went but the branch stayed |
+
+An `ERROR:` line and exit status 2 mean it stopped before touching anything: pass the message on.
+
+The script is the only thing that removes here. When it keeps a branch, leave the branch and worktree as they are and give the reason. Unlocking, stashing, committing or deleting something to get past a check is the user's decision.
+
+Finish with a short list, leaving out any line with nothing in it:
+
+> Removed: `<branch>` (was `<short-sha>`), `<branch>` (was `<short-sha>`).
+> Already gone: `<branch>`.
+> Kept: `<branch>`, because `<reason>`.
 
 ## Why these guardrails matter
 
 - **Refuse-on-dirty**: silent stashing can lose the user's uncommitted work. Make them choose.
 - **`[gone]` detection, not blind deletion**: a branch with an alive upstream may be mid-review on a different machine, or an unmerged WIP. Deleting locally without that signal can lose work.
 - **`-D` after squash-merge is intentional**: `git branch -d` will refuse because squash-merge produces a different commit hash. That refusal is a feature, not a bug — but in the squash-merge case we know the work is preserved (in the squashed commit), so `-D` is the right tool.
-- **No unprompted runs**: the user runs this between PRs to deliberately reset context. An agent reaching for it on its own ("I see you've merged, let me clean up") may run before the user has reviewed remaining local state. See § Who may invoke this for the boundary.
+- **No unprompted runs**: a run starts with the user, who resets context between PRs deliberately, or with a skill whose post-merge step the user set going. An agent reaching for either mode on its own ("I see you've merged, let me clean up") may run before the user has reviewed remaining local state. See § Who may invoke this for the boundary.
