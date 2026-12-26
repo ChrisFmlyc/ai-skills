@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# Removes the worktree and the local branch of each named branch whose PR (or
+# GitLab MR) is merged, or that was never pushed and has no commits of its own.
+# A branch that fails a check keeps both, and the run carries on with the next
+# one.
+#
+#   remove-worktrees.sh --session-dir <dir> [--] <branch> [<branch> ...]
+#
+# <dir> is the absolute path of the folder the agent's session was started in.
+#
+# Prints one line per branch, starting with:
+#   removed  the branch is deleted, and its worktree if it had one
+#   gone     there is no local branch or worktree with that name
+#   kept     a check failed, or git refused; nothing was removed
+#   partly   the worktree was removed or damaged, and the branch is still there
+# Exits 0 once every branch has its line, and 2 when it could not start.
+#
+# Needs git 2.36, and gh for GitHub or glab and jq for GitLab. Runs on bash 3.2,
+# which macOS ships.
+set -u
+export GIT_TERMINAL_PROMPT=0
+
+die() { printf 'ERROR: %s\n' "$1" >&2; exit 2; }
+
+session_dir=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --session-dir) [ $# -ge 2 ] || die '--session-dir needs a folder'; session_dir=$2; shift 2 ;;
+    --) shift; break ;;
+    -*) die "unknown option: $1" ;;
+    *) break ;;
+  esac
+done
+case $session_dir in
+  /*) ;;
+  *) die '--session-dir needs the absolute path of the folder this session was started in' ;;
+esac
+[ $# -gt 0 ] || die 'name at least one branch'
+
+start_dir=$(pwd -P)
+session_dir=$(cd "$session_dir" 2>/dev/null && pwd -P || printf '%s' "$session_dir")
+errors=$(mktemp) || die 'mktemp failed'
+trap 'rm -f -- "$errors"' EXIT
+
+one_line() { printf '%s' "$1" | tr -s '[:cntrl:]' ' '; }
+
+# Is folder $1 the folder $2, or inside it? -ef sees through letter case and symlinks.
+inside() {
+  local d=$1
+  case $1/ in "$2"/*) return 0 ;; esac
+  while [ -n "$d" ]; do
+    [ "$d" -ef "$2" ] && return 0
+    d=${d%/*}
+  done
+  return 1
+}
+
+# Reads git's worktree list into `main`, the main checkout, and `all`, every
+# path. For the branch $1 it sets `found`, how many worktrees have it checked
+# out, `wt`, the path of one, and `locked`.
+read_worktrees() {
+  local field path='' mine=''
+  main='' wt='' locked='' found=0 all=()
+  while IFS= read -r -d '' field; do
+    case $field in
+      'worktree '*)
+        path=${field#worktree }
+        mine=''
+        all[${#all[@]}]=$path
+        [ -n "$main" ] || main=$path ;;
+      "branch refs/heads/$1") wt=$path; mine=yes; found=$((found + 1)) ;;
+      locked|'locked '*) [ -z "$mine" ] || locked=yes ;;
+    esac
+  done < <(git worktree list --porcelain -z 2>/dev/null)
+}
+
+# The commit the local branch $1 is on, empty when there is no such branch.
+# for-each-ref prints names as stored, so a name that differs only in letter
+# case is another branch even where the file system ignores case.
+tip_of() {
+  git for-each-ref --format='%(refname) %(objectname)' "refs/heads/$1" |
+    while read -r name oid; do [ "$name" != "refs/heads/$1" ] || printf '%s' "$oid"; done
+}
+
+# Lists the PRs from branch $1 into `rows`, one `<state> <head commit> <number>`
+# per line, and sets `kind`. On failure sets `why`.
+list_prs() {
+  local url host query
+  rows=''
+  url=$(git remote get-url origin 2>/dev/null) || { why='there is no origin remote, so no host can confirm the merge'; return 1; }
+  case $url in
+    *://*) host=${url#*://}; host=${host%%/*}; host=${host##*@}; host=${host%%:*} ;;
+    *:*) host=${url%%:*}; host=${host##*@} ;;
+    *) host='' ;;
+  esac
+  case $(printf '%s' "$host" | tr '[:upper:]' '[:lower:]') in
+    *github*)
+      kind=github
+      rows=$(gh pr list --head "$1" --state all --limit 100 --json state,headRefOid,number,headRefName \
+        --jq '.[] | [.state, .headRefOid, .number, .headRefName] | @tsv' </dev/null 2>"$errors") ;;
+    *gitlab*)
+      kind=gitlab
+      rows=$(set -o pipefail
+        query=$(jq -rn --arg b "$1" '$b | @uri' 2>"$errors") || exit 1
+        glab api --paginate "projects/:id/merge_requests?state=all&source_branch=$query&per_page=100" </dev/null 2>"$errors" |
+          jq -rs '(if length == 0 then error("no response from glab") else add end)[] | [.state, .sha, .iid, .source_branch] | @tsv' 2>>"$errors") ;;
+    *) why="origin is not on a GitHub or GitLab host, so nothing can confirm the merge"; return 1 ;;
+  esac || { why="could not look up its PR: $(one_line "$(head -n 3 "$errors")")"; return 1; }
+  # keep only this branch's rows
+  rows=$(printf '%s\n' "$rows" | while read -r state oid number name; do
+    [ "$name" != "$1" ] || printf '%s %s %s\n' "$state" "$oid" "$number"
+  done)
+}
+
+# Was branch $1, on commit $2, never pushed, with every commit already on
+# origin's default branch? Sets `proof` or `why`.
+unused() {
+  local refs head own
+  refs=$(git ls-remote --symref origin HEAD "refs/heads/$1" </dev/null 2>/dev/null) ||
+    { why='it has no PR, and origin did not answer whether it was pushed'; return 1; }
+  if printf '%s\n' "$refs" | cut -f 2 | grep -qxF "refs/heads/$1"; then why='it is on origin, but has no PR'; return 1; fi
+  head=$(printf '%s\n' "$refs" | sed -nE 's#^ref: refs/heads/([^[:space:]]+)[[:space:]]+HEAD$#\1#p')
+  own=$(git rev-list --count "$2" --not "refs/remotes/origin/$head" 2>/dev/null) ||
+    { why="it has no PR, and there is no local copy of origin's default branch to compare with"; return 1; }
+  [ "$own" = 0 ] || { why="it has no PR, and $own commit(s) that are not on origin's default branch"; return 1; }
+  proof='never pushed, with no commits of its own'
+}
+
+# Is everything on branch $1, at commit $2, safely elsewhere? Sets `proof` to
+# where, or `why` to the reason it is not.
+finished() {
+  local state oid number label ref extra
+  proof='' why='' kind=''
+  list_prs "$1" || return 1
+  [ -n "$rows" ] || { unused "$1" "$2"; return; }
+  why='the host has no merged PR from this branch'
+  while read -r state oid number; do
+    case $kind in github) label="PR #$number" ;; *) label="MR !$number" ;; esac
+    case $state in
+      OPEN|opened|locked) why="$label is still open"; return 1 ;;
+      CLOSED|closed) why="$label was closed without merging" ;;
+    esac
+  done <<< "$rows"
+  while read -r state oid number; do
+    case $state in MERGED|merged) ;; *) continue ;; esac
+    case $kind in
+      github) label="PR #$number" ref="refs/pull/$number/head" ;;
+      *) label="MR !$number" ref="refs/merge-requests/$number/head" ;;
+    esac
+    case $oid in ''|*[!0-9a-f]*) why="the host gave no head commit for $label"; continue ;; esac
+    # someone else's push to the PR may not be here: fetch the commit, and move no ref
+    git cat-file -e "$oid^{commit}" 2>/dev/null ||
+      git fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules --refmap= origin "$ref" </dev/null >/dev/null 2>&1
+    extra=$(git rev-list --count "$oid..$2" 2>/dev/null) ||
+      { why="could not fetch the head commit of $label to compare with"; continue; }
+    [ "$extra" != 0 ] || { proof="merged in $label"; return 0; }
+    why="$extra local commit(s) are not in $label, which is merged"
+  done <<< "$rows"
+  return 1
+}
+
+# Why the worktree $wt has to stay, printed; nothing when it can go.
+worktree_blocker() {
+  local other changes hidden
+  [ "$found" = 1 ] || { echo "it is checked out in $found worktrees"; return; }
+  [ "$wt" != "$main" ] || { echo "it is checked out in the main checkout, $main"; return; }
+  [ -z "$locked" ] || { echo "its worktree is locked: $wt"; return; }
+  ! inside "$session_dir" "$wt" || { echo "this session was started in its worktree, $wt"; return; }
+  ! inside "$start_dir" "$wt" || { echo "this command is running from its worktree, $wt"; return; }
+  for other in "${all[@]}"; do
+    [ "$other" = "$wt" ] || ! inside "$other" "$wt" || { echo "another worktree is inside its worktree: $other"; return; }
+  done
+  [ -e "$wt" ] || return
+  # a worktree without its .git file would answer for whatever repository is around it
+  [ "$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)" -ef "$wt" ] || { echo "git cannot read its worktree, $wt"; return; }
+  # both flags matter: a repository can be set to hide untracked files, and then
+  # `git worktree remove` deletes them without a word
+  changes=$(git -C "$wt" status --porcelain --untracked-files=all --ignore-submodules=none 2>/dev/null) ||
+    { echo "git status failed in its worktree, $wt"; return; }
+  [ -z "$changes" ] || { echo "$(printf '%s\n' "$changes" | grep -c .) uncommitted or untracked file(s) in $wt"; return; }
+  # git status skips a file marked assume-unchanged or skip-worktree, edited or not.
+  # A name git prints in quotes counts as there. Bash 3.2 cannot parse `case` in $().
+  hidden=$(git -C "$wt" ls-files -v | grep '^[a-zS] ' | cut -c3- | while IFS= read -r f; do
+    [ "${f#\"}" != "$f" ] || [ -e "$wt/$f" ] || [ -L "$wt/$f" ] || continue
+    printf '%s' "$f"
+    break
+  done)
+  [ -z "$hidden" ] || echo "git is told to ignore edits to $hidden in $wt"
+}
+
+remove() {
+  local b=$1 tip blocker message what=branch
+  [ "$(git check-ref-format --branch "$b" 2>/dev/null)" = "$b" ] || { echo "kept $(one_line "$b"): not a valid branch name"; return; }
+  read_worktrees "$b"
+  tip=$(tip_of "$b")
+  if [ -z "$tip" ]; then
+    if [ "$found" = 0 ]; then echo "gone $b: no local branch or worktree with this name"
+    else echo "kept $b: the branch is gone, but a worktree is still set to it: $wt"; fi
+    return
+  fi
+  case $b in main|master|"$default") echo "kept $b: it is a default branch"; return ;; esac
+  if [ "$found" != 0 ]; then
+    blocker=$(worktree_blocker)
+    [ -z "$blocker" ] || { echo "kept $b: $blocker"; return; }
+  fi
+  finished "$b" "$tip" || { echo "kept $b: $why"; return; }
+
+  if [ "$found" != 0 ]; then
+    if [ -e "$wt" ]; then what="branch and worktree $wt"; else what="branch, and git's record of its missing worktree $wt"; fi
+    message=$(git worktree remove -- "$wt" 2>&1) || {
+      read_worktrees "$b"
+      if [ "$found" != 0 ]; then echo "kept $b: git refused to remove its worktree: $(one_line "$message")"
+      else echo "partly $b: git could not delete all of its worktree, and the branch is kept: $(one_line "$message")"; fi
+      return
+    }
+  fi
+  if [ "$(tip_of "$b")" != "$tip" ]; then message='it moved to another commit during this run'
+  elif message=$(git branch -D -- "$b" 2>&1); then echo "removed $b: $what (was $tip, $proof)"; return
+  else message="git refused to delete it: $(one_line "$message")"; fi
+  if [ "$found" = 0 ]; then echo "kept $b: $message"; else echo "partly $b: worktree removed, branch kept: $message"; fi
+}
+
+read_worktrees ''
+[ -n "$main" ] || die 'could not list the worktrees: run this inside a git repository, with git 2.36 or later'
+cd "$main" || die "cannot enter the main checkout, $main"
+default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
+default=${default#origin/}
+
+for branch in "$@"; do remove "$branch"; done
