@@ -83,30 +83,42 @@ tip_of() {
     while read -r name oid; do [ "$name" != "refs/heads/$1" ] || printf '%s' "$oid"; done
 }
 
-# Lists the PRs from branch $1 into `rows`, one `<state> <head commit> <number>`
-# per line, and sets `kind`. On failure sets `why`.
+# Lists the PRs from branch $1 in the repository origin names into `rows`, one
+# `<state> <head commit> <number>` per line, and sets `kind`. On failure sets `why`.
 list_prs() {
-  local url host query
+  local url host real path='' query
   rows=''
   url=$(git remote get-url origin 2>/dev/null) || { why='there is no origin remote, so no host can confirm the merge'; return 1; }
   case $url in
-    *://*) host=${url#*://}; host=${host%%/*}; host=${host##*@}; host=${host%%:*} ;;
-    *:*) host=${url%%:*}; host=${host##*@} ;;
+    *://*) path=${url#*://}; host=${path%%/*}; path=${path#*/}; host=${host##*@}; host=${host%%:*} ;;
+    *:*) host=${url%%:*}; host=${host##*@}; path=${url#*:} ;;
     *) host='' ;;
   esac
+  path=${path#/}; path=${path%/}; path=${path%.git}
+  case $url in
+    http://*|https://*) ;;
+    *) # an SSH host can be an alias from ~/.ssh/config; ssh -G prints its real name without connecting
+      real=$(ssh -G -- "$host" </dev/null 2>/dev/null | sed -n 's/^hostname //p')
+      host=${real:-$host} ;;
+  esac
   host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  # the names both hosts give their SSH server on port 443
+  case $host in ssh.github.com|altssh.gitlab.com) host=${host#*ssh.} ;; esac
+  # Both lookups name the host and the repository. Left to choose, gh follows GH_REPO,
+  # and both tools prefer a remote called upstream to origin.
   case $host in
     *github*)
       kind=github
       # gh fetches page after page up to the limit, so this one means every PR: an
       # open one that was cut off would let a merged one approve the removal
-      rows=$(gh pr list --head "$1" --state all --limit 1000000 --json state,headRefOid,number,headRefName \
+      rows=$(gh pr list --repo "$host/$path" --head "$1" --state all --limit 1000000 --json state,headRefOid,number,headRefName \
         --jq '.[] | [.state, .headRefOid, .number, .headRefName] | @tsv' </dev/null 2>"$errors") ;;
     *gitlab*)
       kind=gitlab
       rows=$(set -o pipefail
-        query=$(jq -rn --arg b "$1" '$b | @uri' 2>"$errors") || exit 1
-        glab api --paginate "projects/:id/merge_requests?state=all&source_branch=$query&per_page=100" </dev/null 2>"$errors" |
+        query=$(jq -rn --arg p "$path" --arg b "$1" \
+          '@uri "projects/\($p)/merge_requests?state=all&source_branch=\($b)&per_page=100"' 2>"$errors") || exit 1
+        glab api --paginate --hostname "$host" "$query" </dev/null 2>"$errors" |
           jq -rs '(if length == 0 then error("no response from glab") else add end)[] | [.state, .sha, .iid, .source_branch] | @tsv' 2>>"$errors") ;;
     *) why="origin is not on a GitHub or GitLab host, so nothing can confirm the merge"; return 1 ;;
   esac || { why=$(head -n 3 "$errors"); why="could not look up its PR: $why"; return 1; }

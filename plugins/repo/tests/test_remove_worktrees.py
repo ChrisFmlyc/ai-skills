@@ -15,45 +15,51 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, '..', 'skills', 'sync', 'scripts', 'remove-worktrees.sh')
 BASH = os.environ.get('BASH_UNDER_TEST', 'bash')
 
-# Runs the git command ssh was asked for on this machine, and logs it.
+# Runs the git command ssh was asked for on this machine, and logs it. For ssh -G,
+# <host>-work is an alias of <host>.
 SSH = '''#!/bin/sh
 for last; do :; done
+[ "$1" != -G ] || { printf 'user git\\nhostname %s\\nport 22\\n' "${last%-work}"; exit; }
 echo "$last" >> "$FAKE_ROOT/ssh.log"
 cd "$FAKE_ROOT/hosted" && eval "$last"
 '''
-# Answers from prs.json as gh does: filtered by --head, newest first, cut to
-# --limit, then through --jq.
+# Answers from prs.json as gh does: for the repository in --repo or else GH_REPO,
+# filtered by --head, newest first, cut to --limit, then through --jq.
 GH = '''#!/usr/bin/env python3
 import json, os, subprocess, sys
 root, args = os.environ['FAKE_ROOT'], sys.argv[1:]
 if os.path.exists(root + '/host-down'):
     sys.exit('error connecting to api.github.com')
 assert args[:2] == ['pr', 'list'] and args[args.index('--state') + 1] == 'all', args
-prs = [p for p in json.load(open(root + '/prs.json')) if p['headRefName'] == args[args.index('--head') + 1]]
+repo = args[args.index('--repo') + 1] if '--repo' in args else os.environ['GH_REPO']
+prs = [p for p in json.load(open(root + '/prs.json'))
+       if (p['repo'], p['headRefName']) == (repo, args[args.index('--head') + 1])]
 prs = sorted(prs, key=lambda p: -p['number'])[:int(args[args.index('--limit') + 1]) if '--limit' in args else 30]
 sys.exit(subprocess.run(['jq', '-r', args[args.index('--jq') + 1]], input=json.dumps(prs), text=True).returncode)
 '''
 # Answers as glab api --paginate does: one JSON array per page.
 GLAB = '''#!/usr/bin/env python3
 import json, os, sys
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 root, args = os.environ['FAKE_ROOT'], sys.argv[1:]
 if os.path.exists(root + '/host-down'):
     sys.exit('401 Unauthorized')
 url = urlsplit(args[-1])
 query = parse_qs(url.query, strict_parsing=True)
-assert args[:2] == ['api', '--paginate'] and url.path == 'projects/:id/merge_requests', args
+projects, project, requests = url.path.split('/')
+assert args[:3] == ['api', '--paginate', '--hostname'] and (projects, requests) == ('projects', 'merge_requests'), args
 assert query['state'] == ['all'], args
+wanted = [args[3] + '/' + unquote(project)] + query['source_branch']
 states = {'OPEN': 'opened', 'CLOSED': 'closed', 'MERGED': 'merged'}
 for p in json.load(open(root + '/prs.json')) + [None]:
     print(json.dumps([{'state': states[p['state']], 'sha': p['headRefOid'], 'iid': p['number'],
                        'source_branch': p['headRefName']}]
-                     if p and [p['headRefName']] == query['source_branch'] else []))
+                     if p and [p['repo'], p['headRefName']] == wanted else []))
 '''
 
 
 class Case(unittest.TestCase):
-    origin = 'git@github.com:example/repo.git'
+    host = 'github.com'
     pull = 'refs/pull/%d/head'
 
     def setUp(self):
@@ -61,15 +67,16 @@ class Case(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         bin_dir = os.path.join(self.root, 'bin')
         os.makedirs(bin_dir)
-        for name, text in (('fake-ssh', SSH), ('gh', GH), ('glab', GLAB)):
+        for name, text in (('ssh', SSH), ('gh', GH), ('glab', GLAB)):
             with open(os.path.join(bin_dir, name), 'w') as f:
                 f.write(text)
             os.chmod(f.name, 0o755)
         self.env = dict(os.environ, FAKE_ROOT=self.root, PATH=bin_dir + os.pathsep + os.environ['PATH'],
-                        GIT_SSH_COMMAND=os.path.join(bin_dir, 'fake-ssh'), GIT_SSH_VARIANT='simple',
+                        GIT_SSH_COMMAND=os.path.join(bin_dir, 'ssh'), GIT_SSH_VARIANT='simple',
                         GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                         GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.com',
                         GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.com')
+        self.origin = 'git@%s:example/repo.git' % self.host
         self.prs = []
         self.save_prs()
         self.hosted = os.path.join(self.root, 'hosted', 'example', 'repo.git')
@@ -130,7 +137,8 @@ class Case(unittest.TestCase):
             tree = self.git(self.hosted, 'rev-parse', head + '^{tree}')
             squash = self.git(self.hosted, 'commit-tree', tree, '-p', 'main', '-m', 'squash')
             self.git(self.hosted, 'update-ref', 'refs/heads/main', squash)
-        self.prs.append({'number': number, 'state': state, 'headRefOid': head, 'headRefName': branch})
+        self.prs.append({'number': number, 'state': state, 'headRefOid': head, 'headRefName': branch,
+                         'repo': self.host + '/example/repo'})
         self.save_prs()
 
     def merged(self, branch):
@@ -163,6 +171,8 @@ class Case(unittest.TestCase):
 
 
 class Merged(Case):
+    ssh_host = 'ssh.github.com'
+
     def test_merged_and_clean_while_the_branch_is_still_on_the_host(self):
         wt = self.merged('feat/a')
         self.write(wt, '.env', 'SECRET=1\n')  # ignored, so it goes with the worktree
@@ -185,7 +195,7 @@ class Merged(Case):
         self.pr('feat/a', head=head)
         refs = self.git(self.main, 'for-each-ref')
         [line] = self.run_script('feat/a')
-        self.assert_removed('feat/a', line, '#1' if 'github' in self.origin else '!1')
+        self.assert_removed('feat/a', line, '#1' if self.host == 'github.com' else '!1')
         kept = [r for r in refs.splitlines() if not r.endswith('refs/heads/feat/a')]
         self.assertEqual(self.git(self.main, 'for-each-ref').splitlines(), kept)
         self.assertFalse(os.path.exists(os.path.join(self.main, '.git', 'FETCH_HEAD')))
@@ -220,6 +230,28 @@ class Merged(Case):
         self.save_prs()
         self.assert_kept('feat/a', self.run_script('feat/a')[0], '1 is still open')
 
+    def test_open_here_and_merged_in_another_repository(self):
+        self.worktree('feat/a')
+        self.pr('feat/a', 'OPEN')
+        self.prs.append(dict(self.prs[0], number=2, state='MERGED', repo=self.host + '/other/repo'))
+        self.save_prs()
+        self.env['GH_REPO'] = self.host + '/other/repo'
+        self.git(self.main, 'remote', 'add', 'upstream', 'git@%s:other/repo.git' % self.host)
+        self.assert_kept('feat/a', self.run_script('feat/a')[0], '1 is still open')
+
+    def test_ways_to_write_the_url_of_origin(self):
+        self.merged('feat/a')
+        # git may not contact origin here, so the default branch check, which comes
+        # after the PR lookup, is what keeps the branch
+        self.env['GIT_ALLOW_PROTOCOL'] = 'none'
+        for url in ('git@%s:example/repo' % self.host, 'git@%s:/example/repo.git' % self.host.upper(),
+                    '%s-work:example/repo.git' % self.host, 'ssh://git@%s-work/example/repo.git' % self.host,
+                    'ssh://git@%s:443/example/repo.git' % self.ssh_host,
+                    'https://%s/example/repo.git' % self.host, 'https://user@%s:443/example/repo/' % self.host):
+            with self.subTest(url):
+                self.git(self.main, 'remote', 'set-url', 'origin', url)
+                self.assert_kept('feat/a', self.run_script('feat/a')[0], 'could be the default branch')
+
     def test_closed_without_merging(self):
         self.worktree('feat/a')
         self.pr('feat/a', 'CLOSED')
@@ -236,7 +268,8 @@ class Merged(Case):
 
 
 class MergedOnGitLab(Merged):
-    origin = 'git@gitlab.com:example/repo.git'
+    host = 'gitlab.com'
+    ssh_host = 'altssh.gitlab.com'
     pull = 'refs/merge-requests/%d/head'
 
 
