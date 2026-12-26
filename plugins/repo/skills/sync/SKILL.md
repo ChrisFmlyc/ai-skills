@@ -176,7 +176,7 @@ It removes a branch and its worktree only when all of these hold:
   - The branch was never pushed and has no commits of its own: the host has no PR from it, it is not on origin, and origin's default branch already holds every commit on it.
 - **The worktree holds nothing unsaved**: no uncommitted or untracked file, and no file git is told to ignore edits to.
 - **The folder is free**: it is not locked, is not the main checkout, and does not hold the folder this session was started in, the folder the script was called from, or another worktree.
-- **The branch is not the default branch.**
+- **The branch is not the default branch**, as origin names it.
 
 **Ignored files are deleted with the worktree.** Git does not count an ignored file, such as a local `.env`, as a change, so it blocks nothing and goes when the folder goes.
 
@@ -187,7 +187,7 @@ The script prints one line per branch and carries on after one it keeps:
 | `removed` | the branch is deleted, and its worktree if it had one; the line gives the commit it was on, so `git branch -- '<branch>' <commit>` brings the branch back |
 | `gone` | there is no local branch or worktree with that name, which is fine |
 | `kept` | a check failed or git refused, and nothing was removed |
-| `partly` | the worktree went but the branch stayed |
+| `partly` | the worktree is gone or has lost files, and the branch stayed |
 
 An `ERROR:` line and exit status 2 mean it stopped before touching anything: pass the message on.
 

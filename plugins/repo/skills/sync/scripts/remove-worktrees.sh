@@ -218,7 +218,7 @@ remove() {
     [ -z "$blocker" ] || { say "kept $b: $blocker"; return; }
   fi
   finished "$b" "$tip" || { say "kept $b: $why"; return; }
-  [ -n "$default" ] || { say "kept $b: it could be the default branch: origin/HEAD is not set here, and origin did not name one"; return; }
+  [ -n "$default" ] || { say "kept $b: it could be the default branch: origin did not say which one that is"; return; }
 
   if [ "$found" != 0 ]; then
     if [ -e "$wt" ]; then what="branch and worktree $wt"; else what="branch, and the record of its missing worktree $wt"; fi
@@ -254,10 +254,8 @@ remove() {
 read_worktrees ''
 [ -n "$main" ] || die 'could not list the worktrees: run this inside a git repository, with git 2.36 or later'
 cd "$main" || die "cannot enter the main checkout, $main"
-default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
-default=${default#origin/}
-# only a clone or `git remote set-head` is sure to set origin/HEAD, so ask origin when
-# it is missing. When this stays empty, no branch is removed.
-[ -n "$default" ] || default=$(git ls-remote --symref origin HEAD </dev/null 2>/dev/null | origin_head)
+# Ask origin itself: the local origin/HEAD can be missing, and still names the old
+# default branch after a rename. When this is empty, no branch is removed.
+default=$(git ls-remote --symref origin HEAD </dev/null 2>/dev/null | origin_head)
 
 for branch in "$@"; do remove "$branch"; done

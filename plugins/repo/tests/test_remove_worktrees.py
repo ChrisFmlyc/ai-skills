@@ -443,7 +443,8 @@ class Run(Case):
         os.remove(os.path.join(self.root, 'ssh.log'))
         self.assert_removed('feat/a', self.run_script('feat/a', cwd=self.root + '/repo')[0], 'merged in')
         self.assertEqual(state(), before)
-        self.assertFalse(os.path.exists(os.path.join(self.root, 'ssh.log')))  # the PR's commit was here: no fetch, no push
+        with open(os.path.join(self.root, 'ssh.log')) as f:
+            self.assertNotIn('receive-pack', f.read())  # nothing was pushed
 
     def test_from_another_worktree(self):
         self.merged('feat/a')
@@ -455,18 +456,20 @@ class Run(Case):
         self.git(self.main, 'switch', '-q', '-c', 'feat/busy')
         self.assert_kept('main', self.run_script('main')[0], 'default branch', folder=False)
 
-    def test_default_branch_when_origin_head_is_not_set(self):
+    def test_default_branch_that_this_clone_does_not_know(self):
         self.merged('develop')
-        self.merged('feat/a')
         self.git(self.hosted, 'symbolic-ref', 'HEAD', 'refs/heads/develop')
-        self.git(self.main, 'remote', 'set-head', 'origin', '-d')
-        develop, feature = self.run_script('develop', 'feat/a')
-        self.assert_kept('develop', develop, 'it is a default branch')
-        self.assert_removed('feat/a', feature, 'merged in')
+        for origin_head, feature in (('out of date', 'feat/a'), ('missing', 'feat/b')):
+            with self.subTest(origin_head):
+                if origin_head == 'missing':
+                    self.git(self.main, 'remote', 'set-head', 'origin', '-d')
+                self.merged(feature)
+                lines = self.run_script('develop', feature)
+                self.assert_kept('develop', lines[0], 'it is a default branch')
+                self.assert_removed(feature, lines[1], 'merged in')
 
     def test_default_branch_that_cannot_be_found(self):
         self.merged('develop')
-        self.git(self.main, 'remote', 'set-head', 'origin', '-d')
         with self.subTest('origin does not name one'):
             self.git(self.hosted, 'update-ref', '--no-deref', 'HEAD', 'main')
             self.assert_kept('develop', self.run_script('develop')[0], 'could be the default branch')
