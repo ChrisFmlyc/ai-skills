@@ -343,12 +343,20 @@ class AnotherSession(Case):
         """Runs a shell command, in the main checkout, between the checks and `git worktree remove`."""
         path = os.path.join(self.root, 'bin', 'git')
         with open(path, 'w') as f:
-            f.write('#!/bin/sh\nPATH=${PATH#*:}\ncase "$*" in "worktree remove"*) %s >/dev/null ;; esac\nexec git "$@"\n' % command)
+            f.write('#!/bin/sh\nPATH=${PATH#*:}\ncase "$*" in *"worktree remove "*) %s >/dev/null ;; esac\nexec git "$@"\n' % command)
         os.chmod(path, 0o755)
         self.addCleanup(os.remove, path)
 
     def test_writes_a_file_after_the_checks(self):
         wt = self.merged('feat/a')
+        self.act_before_removal('echo x > "%s/late"' % wt)
+        [line] = self.run_script('feat/a')
+        self.assert_kept('feat/a', line, 'git refused to remove its worktree')
+        self.assertTrue(os.path.exists(os.path.join(wt, 'late')))
+
+    def test_writes_a_file_after_the_checks_that_config_hides(self):
+        wt = self.merged('feat/a')
+        self.git(self.main, 'config', 'status.showUntrackedFiles', 'no')
         self.act_before_removal('echo x > "%s/late"' % wt)
         [line] = self.run_script('feat/a')
         self.assert_kept('feat/a', line, 'git refused to remove its worktree')

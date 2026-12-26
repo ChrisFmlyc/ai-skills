@@ -178,8 +178,8 @@ worktree_blocker() {
   # a worktree without its .git file would answer for whatever repository is around it
   top=$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)
   [ "$top" -ef "$wt" ] || { echo "git cannot read its worktree, $wt"; return; }
-  # both flags matter: a repository can be set to hide untracked files, and then
-  # `git worktree remove` deletes them without a word
+  # both flags matter: a repository can be set to hide untracked files, or changes
+  # in its submodules
   changes=$(git -C "$wt" status --porcelain --untracked-files=all --ignore-submodules=none 2>/dev/null) ||
     { echo "git status failed in its worktree, $wt"; return; }
   count=$(printf '%s' "$changes" | grep -c '')
@@ -214,7 +214,9 @@ remove() {
 
   if [ "$found" != 0 ]; then
     if [ -e "$wt" ]; then what="branch and worktree $wt"; else what="branch, and the record of its missing worktree $wt"; fi
-    message=$(git worktree remove -- "$wt" 2>&1) || {
+    # git checks for changes again as it removes. The override makes that check see a
+    # file written since ours, even in a repository set to hide untracked files.
+    message=$(git -c status.showUntrackedFiles=all worktree remove -- "$wt" 2>&1) || {
       read_worktrees "$b"
       if [ "$found" != 0 ]; then say "kept $b: git refused to remove its worktree: $message"
       else say "partly $b: git could not delete all of its worktree, and the branch is kept: $message"; fi
