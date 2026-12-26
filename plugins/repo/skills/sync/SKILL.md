@@ -18,7 +18,7 @@ Either the user typing `/repo:sync`, or a skill that owns a post-merge step and 
 
 A skill that owns the post-merge step calls either mode without asking the user again. For `--remove`, it names the branches its own work used.
 
-It is safe to delegate to because every genuinely destructive path is already refused, not automated:
+It is safe to delegate to because it refuses to discard a change git reports or a commit that is nowhere else. Files git ignores are outside that: `--remove` deletes them with the worktree (§ Remove named branches), so a caller whose worktrees hold an ignored file worth keeping copies it out first.
 
 - **With no arguments**, the skill aborts on a dirty working tree and on a detached HEAD, and it warns instead of deleting when a feature branch holds more local commits than a squash-merge would explain. Those refusals belong to the user; a caller must surface them verbatim and stop, never auto-stash, auto-discard, or retry around them.
 - **With `--remove`**, a branch that fails a check is kept. That is a normal result: the caller passes the list on, reasons included, and carries on with its own work.

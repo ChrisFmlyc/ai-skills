@@ -42,7 +42,8 @@ session_dir=$(cd "$session_dir" 2>/dev/null && pwd -P || printf '%s' "$session_d
 errors=$(mktemp) || die 'mktemp failed'
 trap 'rm -f -- "$errors"' EXIT
 
-one_line() { printf '%s' "$1" | tr -s '[:cntrl:]' ' '; }
+# Prints a branch's report on one line, whatever git, the host or a path put in it.
+say() { printf '%s' "$1" | tr -s '[:cntrl:]' ' '; echo; }
 
 # Is folder $1 the folder $2, or inside it? -ef sees through letter case and symlinks.
 inside() {
@@ -93,7 +94,8 @@ list_prs() {
     *:*) host=${url%%:*}; host=${host##*@} ;;
     *) host='' ;;
   esac
-  case $(printf '%s' "$host" | tr '[:upper:]' '[:lower:]') in
+  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  case $host in
     *github*)
       kind=github
       rows=$(gh pr list --head "$1" --state all --limit 100 --json state,headRefOid,number,headRefName \
@@ -105,7 +107,7 @@ list_prs() {
         glab api --paginate "projects/:id/merge_requests?state=all&source_branch=$query&per_page=100" </dev/null 2>"$errors" |
           jq -rs '(if length == 0 then error("no response from glab") else add end)[] | [.state, .sha, .iid, .source_branch] | @tsv' 2>>"$errors") ;;
     *) why="origin is not on a GitHub or GitLab host, so nothing can confirm the merge"; return 1 ;;
-  esac || { why="could not look up its PR: $(one_line "$(head -n 3 "$errors")")"; return 1; }
+  esac || { why=$(head -n 3 "$errors"); why="could not look up its PR: $why"; return 1; }
   # keep only this branch's rows
   rows=$(printf '%s\n' "$rows" | while read -r state oid number name; do
     [ "$name" != "$1" ] || printf '%s %s %s\n' "$state" "$oid" "$number"
@@ -148,7 +150,7 @@ finished() {
       *) label="MR !$number" ref="refs/merge-requests/$number/head" ;;
     esac
     case $oid in ''|*[!0-9a-f]*) why="the host gave no head commit for $label"; continue ;; esac
-    # someone else's push to the PR may not be here: fetch the commit, and move no ref
+    # the PR may hold a push made elsewhere: fetch that commit, and move no ref
     git cat-file -e "$oid^{commit}" 2>/dev/null ||
       git fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules --refmap= origin "$ref" </dev/null >/dev/null 2>&1
     extra=$(git rev-list --count "$oid..$2" 2>/dev/null) ||
@@ -161,7 +163,7 @@ finished() {
 
 # Why the worktree $wt has to stay, printed; nothing when it can go.
 worktree_blocker() {
-  local other changes hidden
+  local other top changes count hidden
   [ "$found" = 1 ] || { echo "it is checked out in $found worktrees"; return; }
   [ "$wt" != "$main" ] || { echo "it is checked out in the main checkout, $main"; return; }
   [ -z "$locked" ] || { echo "its worktree is locked: $wt"; return; }
@@ -172,12 +174,14 @@ worktree_blocker() {
   done
   [ -e "$wt" ] || return
   # a worktree without its .git file would answer for whatever repository is around it
-  [ "$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)" -ef "$wt" ] || { echo "git cannot read its worktree, $wt"; return; }
+  top=$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)
+  [ "$top" -ef "$wt" ] || { echo "git cannot read its worktree, $wt"; return; }
   # both flags matter: a repository can be set to hide untracked files, and then
   # `git worktree remove` deletes them without a word
   changes=$(git -C "$wt" status --porcelain --untracked-files=all --ignore-submodules=none 2>/dev/null) ||
     { echo "git status failed in its worktree, $wt"; return; }
-  [ -z "$changes" ] || { echo "$(printf '%s\n' "$changes" | grep -c .) uncommitted or untracked file(s) in $wt"; return; }
+  count=$(printf '%s' "$changes" | grep -c '')
+  [ "$count" = 0 ] || { echo "$count uncommitted or untracked file(s) in $wt"; return; }
   # git status skips a file marked assume-unchanged or skip-worktree, edited or not.
   # A name git prints in quotes counts as there. Bash 3.2 cannot parse `case` in $().
   hidden=$(git -C "$wt" ls-files -v | grep '^[a-zS] ' | cut -c3- | while IFS= read -r f; do
@@ -189,35 +193,37 @@ worktree_blocker() {
 }
 
 remove() {
-  local b=$1 tip blocker message what=branch
-  [ "$(git check-ref-format --branch "$b" 2>/dev/null)" = "$b" ] || { echo "kept $(one_line "$b"): not a valid branch name"; return; }
+  local b=$1 checked tip now blocker message what=branch
+  checked=$(git check-ref-format --branch "$b" 2>/dev/null)
+  [ "$checked" = "$b" ] || { say "kept $b: not a valid branch name"; return; }
   read_worktrees "$b"
   tip=$(tip_of "$b")
   if [ -z "$tip" ]; then
-    if [ "$found" = 0 ]; then echo "gone $b: no local branch or worktree with this name"
-    else echo "kept $b: the branch is gone, but a worktree is still set to it: $wt"; fi
+    if [ "$found" = 0 ]; then say "gone $b: no local branch or worktree with this name"
+    else say "kept $b: the branch is gone, but a worktree is still set to it: $wt"; fi
     return
   fi
-  case $b in main|master|"$default") echo "kept $b: it is a default branch"; return ;; esac
+  case $b in main|master|"$default") say "kept $b: it is a default branch"; return ;; esac
   if [ "$found" != 0 ]; then
     blocker=$(worktree_blocker)
-    [ -z "$blocker" ] || { echo "kept $b: $blocker"; return; }
+    [ -z "$blocker" ] || { say "kept $b: $blocker"; return; }
   fi
-  finished "$b" "$tip" || { echo "kept $b: $why"; return; }
+  finished "$b" "$tip" || { say "kept $b: $why"; return; }
 
   if [ "$found" != 0 ]; then
-    if [ -e "$wt" ]; then what="branch and worktree $wt"; else what="branch, and git's record of its missing worktree $wt"; fi
+    if [ -e "$wt" ]; then what="branch and worktree $wt"; else what="branch, and the record of its missing worktree $wt"; fi
     message=$(git worktree remove -- "$wt" 2>&1) || {
       read_worktrees "$b"
-      if [ "$found" != 0 ]; then echo "kept $b: git refused to remove its worktree: $(one_line "$message")"
-      else echo "partly $b: git could not delete all of its worktree, and the branch is kept: $(one_line "$message")"; fi
+      if [ "$found" != 0 ]; then say "kept $b: git refused to remove its worktree: $message"
+      else say "partly $b: git could not delete all of its worktree, and the branch is kept: $message"; fi
       return
     }
   fi
-  if [ "$(tip_of "$b")" != "$tip" ]; then message='it moved to another commit during this run'
-  elif message=$(git branch -D -- "$b" 2>&1); then echo "removed $b: $what (was $tip, $proof)"; return
-  else message="git refused to delete it: $(one_line "$message")"; fi
-  if [ "$found" = 0 ]; then echo "kept $b: $message"; else echo "partly $b: worktree removed, branch kept: $message"; fi
+  now=$(tip_of "$b")
+  if [ "$now" != "$tip" ]; then message='it moved to another commit during this run'
+  elif message=$(git branch -D -- "$b" 2>&1); then say "removed $b: $what (was $tip, $proof)"; return
+  else message="git refused to delete it: $message"; fi
+  if [ "$found" = 0 ]; then say "kept $b: $message"; else say "partly $b: worktree removed, branch kept: $message"; fi
 }
 
 read_worktrees ''
