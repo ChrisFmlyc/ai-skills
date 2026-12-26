@@ -455,6 +455,25 @@ class Run(Case):
         self.git(self.main, 'switch', '-q', '-c', 'feat/busy')
         self.assert_kept('main', self.run_script('main')[0], 'default branch', folder=False)
 
+    def test_default_branch_when_origin_head_is_not_set(self):
+        self.merged('develop')
+        self.merged('feat/a')
+        self.git(self.hosted, 'symbolic-ref', 'HEAD', 'refs/heads/develop')
+        self.git(self.main, 'remote', 'set-head', 'origin', '-d')
+        develop, feature = self.run_script('develop', 'feat/a')
+        self.assert_kept('develop', develop, 'it is a default branch')
+        self.assert_removed('feat/a', feature, 'merged in')
+
+    def test_default_branch_that_cannot_be_found(self):
+        self.merged('develop')
+        self.git(self.main, 'remote', 'set-head', 'origin', '-d')
+        with self.subTest('origin does not name one'):
+            self.git(self.hosted, 'update-ref', '--no-deref', 'HEAD', 'main')
+            self.assert_kept('develop', self.run_script('develop')[0], 'could be the default branch')
+        with self.subTest('origin does not answer'):
+            self.env['GIT_SSH_COMMAND'] = 'false'
+            self.assert_kept('develop', self.run_script('develop')[0], 'could be the default branch')
+
     def test_names_that_are_not_local_branches(self):
         self.merged('feat/a')
         self.git(self.path('feat/a'), 'switch', '-q', '-c', 'feat/b')

@@ -116,6 +116,10 @@ list_prs() {
   done)
 }
 
+# The branch the HEAD of origin is on, read from `git ls-remote --symref` output.
+# Empty when origin names none.
+origin_head() { sed -nE 's#^ref: refs/heads/([^[:space:]]+)[[:space:]]+HEAD$#\1#p'; }
+
 # Was branch $1, on commit $2, never pushed, with every commit already on
 # origin's default branch? Sets `proof` or `why`.
 unused() {
@@ -123,7 +127,7 @@ unused() {
   refs=$(git ls-remote --symref origin HEAD "refs/heads/$1" </dev/null 2>/dev/null) ||
     { why='it has no PR, and origin did not answer whether it was pushed'; return 1; }
   if printf '%s\n' "$refs" | cut -f 2 | grep -qxF "refs/heads/$1"; then why='it is on origin, but has no PR'; return 1; fi
-  head=$(printf '%s\n' "$refs" | sed -nE 's#^ref: refs/heads/([^[:space:]]+)[[:space:]]+HEAD$#\1#p')
+  head=$(printf '%s\n' "$refs" | origin_head)
   own=$(git rev-list --count "$2" --not "refs/remotes/origin/$head" 2>/dev/null) ||
     { why="it has no PR, and there is no local copy of origin's default branch to compare with"; return 1; }
   [ "$own" = 0 ] || { why="it has no PR, and $own commit(s) that are not on origin's default branch"; return 1; }
@@ -214,6 +218,7 @@ remove() {
     [ -z "$blocker" ] || { say "kept $b: $blocker"; return; }
   fi
   finished "$b" "$tip" || { say "kept $b: $why"; return; }
+  [ -n "$default" ] || { say "kept $b: it could be the default branch: origin/HEAD is not set here, and origin did not name one"; return; }
 
   if [ "$found" != 0 ]; then
     if [ -e "$wt" ]; then what="branch and worktree $wt"; else what="branch, and the record of its missing worktree $wt"; fi
@@ -251,5 +256,8 @@ read_worktrees ''
 cd "$main" || die "cannot enter the main checkout, $main"
 default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
 default=${default#origin/}
+# only a clone or `git remote set-head` is sure to set origin/HEAD, so ask origin when
+# it is missing. When this stays empty, no branch is removed.
+[ -n "$default" ] || default=$(git ls-remote --symref origin HEAD </dev/null 2>/dev/null | origin_head)
 
 for branch in "$@"; do remove "$branch"; done
