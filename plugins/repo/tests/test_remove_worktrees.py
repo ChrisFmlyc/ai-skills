@@ -251,6 +251,38 @@ class Unused(Case):
         self.git(self.main, 'fetch', '-q', 'origin')
         self.assert_removed('docs/a', self.run_script('docs/a')[0], 'never pushed')
 
+    def test_never_pushed_after_origin_moved_on_unseen(self):
+        self.worktree('docs/a', commits=0, push=False)
+        self.merged('feat/a')
+        refs = self.git(self.main, 'for-each-ref')
+        self.assert_removed('docs/a', self.run_script('docs/a')[0], 'never pushed')
+        kept = [r for r in refs.splitlines() if not r.endswith('refs/heads/docs/a')]
+        self.assertEqual(self.git(self.main, 'for-each-ref').splitlines(), kept)
+        self.assertFalse(os.path.exists(os.path.join(self.main, '.git', 'FETCH_HEAD')))
+
+    def test_never_pushed_after_origin_dropped_its_commit_unseen(self):
+        first = self.git(self.main, 'rev-parse', 'main')
+        dropped = self.commit(self.main, 'dropped')
+        self.git(self.main, 'push', '-q', 'origin', 'main')
+        self.worktree('docs/a', commits=0, push=False)
+        for now in ('back on a commit that is here', 'on a commit that is not here'):
+            with self.subTest(now):
+                self.git(self.hosted, 'update-ref', 'refs/heads/main', first)
+                if 'not here' in now:
+                    self.pr('feat/a', head=first)
+                self.assert_kept('docs/a', self.run_script('docs/a')[0], '1 commit(s) that are not on origin')
+                self.assertEqual(self.git(self.main, 'rev-parse', 'origin/main'), dropped)
+
+    def test_never_pushed_and_the_commit_on_origin_cannot_be_fetched(self):
+        self.worktree('docs/a', commits=0, push=False)
+        self.merged('feat/a')
+        path = os.path.join(self.root, 'bin', 'git')
+        with open(path, 'w') as f:
+            f.write('#!/bin/sh\nPATH=${PATH#*:}\ncase "$*" in "fetch "*" origin "*) exit 1 ;; esac\nexec git "$@"\n')
+        os.chmod(path, 0o755)
+        self.addCleanup(os.remove, path)
+        self.assert_kept('docs/a', self.run_script('docs/a')[0], "could not fetch origin's default branch")
+
     def test_never_pushed_with_a_commit(self):
         self.worktree('docs/a', commits=1, push=False)
         self.assert_kept('docs/a', self.run_script('docs/a')[0], '1 commit(s) that are not on origin')

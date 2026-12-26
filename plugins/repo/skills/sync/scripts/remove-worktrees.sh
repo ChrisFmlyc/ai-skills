@@ -120,16 +120,26 @@ list_prs() {
 # Empty when origin names none.
 origin_head() { sed -nE 's#^ref: refs/heads/([^[:space:]]+)[[:space:]]+HEAD$#\1#p'; }
 
+# Fetches commit $1, which the ref $2 of origin holds, unless it is here already.
+# Moves no ref. Reports no failure: using the commit then fails.
+fetch_commit() {
+  git cat-file -e "$1^{commit}" 2>/dev/null ||
+    git fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules --refmap= origin "$2" </dev/null >/dev/null 2>&1
+}
+
 # Was branch $1, on commit $2, never pushed, with every commit already on
 # origin's default branch? Sets `proof` or `why`.
 unused() {
-  local refs head own
+  local refs oid own
   refs=$(git ls-remote --symref origin HEAD "refs/heads/$1" </dev/null 2>/dev/null) ||
     { why='it has no PR, and origin did not answer whether it was pushed'; return 1; }
   if printf '%s\n' "$refs" | cut -f 2 | grep -qxF "refs/heads/$1"; then why='it is on origin, but has no PR'; return 1; fi
-  head=$(printf '%s\n' "$refs" | origin_head)
-  own=$(git rev-list --count "$2" --not "refs/remotes/origin/$head" 2>/dev/null) ||
-    { why="it has no PR, and there is no local copy of origin's default branch to compare with"; return 1; }
+  # the commit origin has now: the local origin/<default> can still hold commits
+  # that a force-push dropped from origin
+  oid=$(printf '%s\n' "$refs" | sed -nE 's#^([0-9a-f]+)[[:space:]]+HEAD$#\1#p')
+  fetch_commit "$oid" HEAD
+  own=$(git rev-list --count "$2" --not "$oid" 2>/dev/null) ||
+    { why="it has no PR, and could not fetch origin's default branch to compare with"; return 1; }
   [ "$own" = 0 ] || { why="it has no PR, and $own commit(s) that are not on origin's default branch"; return 1; }
   proof='never pushed, with no commits of its own'
 }
@@ -156,9 +166,8 @@ finished() {
       *) label="MR !$number" ref="refs/merge-requests/$number/head" ;;
     esac
     case $oid in ''|*[!0-9a-f]*) why="the host gave no head commit for $label"; continue ;; esac
-    # the PR may hold a push made elsewhere: fetch that commit, and move no ref
-    git cat-file -e "$oid^{commit}" 2>/dev/null ||
-      git fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules --refmap= origin "$ref" </dev/null >/dev/null 2>&1
+    # the PR may hold a push made elsewhere
+    fetch_commit "$oid" "$ref"
     extra=$(git rev-list --count "$oid..$2" 2>/dev/null) ||
       { why="could not fetch the head commit of $label to compare with"; continue; }
     [ "$extra" != 0 ] || { proof="merged in $label"; return 0; }
