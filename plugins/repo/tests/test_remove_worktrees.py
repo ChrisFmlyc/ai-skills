@@ -322,6 +322,28 @@ class Worktree(Case):
         self.assertEqual(self.git(wt, 'branch', '--show-current'), '')
         self.assert_kept('feat/a', self.run_script('feat/a')[0], 'git refused to delete it')
 
+    @unittest.skipIf(os.geteuid() == 0, 'root can delete from a read-only folder')
+    def test_git_fails_and_leaves_the_worktree_registered(self):
+        # git deletes the folder first, then its record, which is read-only in every case here
+        for branch, folder_mode, ignored, start in (
+                ('feat/a', 0o755, False, 'partly feat/a: git could not delete all'),
+                ('feat/b', 0o555, True, 'partly feat/b: git could not delete all'),
+                ('feat/c', 0o555, False, 'kept feat/c: git refused to remove its worktree')):
+            with self.subTest(branch):
+                wt = self.merged(branch)
+                if ignored:
+                    self.write(wt, 'nested/file')
+                record = os.path.join(self.main, '.git', 'worktrees', os.path.basename(wt))
+                for folder, mode in ((wt, folder_mode), (record, 0o555)):
+                    self.addCleanup(lambda f=folder: os.path.exists(f) and os.chmod(f, 0o755))
+                    os.chmod(folder, mode)
+                [line] = self.run_script(branch)
+                self.assertTrue(line.startswith(start), line)
+                self.assertTrue(self.has_branch(branch))
+                self.assertIn(wt, self.git(self.main, 'worktree', 'list'))
+                self.assertEqual(os.path.exists(wt), folder_mode == 0o555)
+                self.assertFalse(os.path.exists(os.path.join(wt, 'nested', 'file')))
+
     def test_folder_already_deleted(self):
         shutil.rmtree(self.merged('feat/a'))
         shutil.rmtree(self.merged('feat/b'))

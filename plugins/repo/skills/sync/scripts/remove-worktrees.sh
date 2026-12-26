@@ -194,8 +194,11 @@ worktree_blocker() {
   [ -z "$hidden" ] || echo "git is told to ignore edits to $hidden in $wt"
 }
 
+# How many files and folders the worktree folder $1 holds, 0 when it is missing.
+size_of() { find "$1/" 2>/dev/null | wc -l; }
+
 remove() {
-  local b=$1 checked tip now blocker message what=branch
+  local b=$1 checked tip now blocker message size what=branch
   checked=$(git check-ref-format --branch "$b" 2>/dev/null)
   [ "$checked" = "$b" ] || { say "kept $b: not a valid branch name"; return; }
   read_worktrees "$b"
@@ -214,11 +217,14 @@ remove() {
 
   if [ "$found" != 0 ]; then
     if [ -e "$wt" ]; then what="branch and worktree $wt"; else what="branch, and the record of its missing worktree $wt"; fi
+    size=$(size_of "$wt")
     # git checks for changes again as it removes. The override makes that check see a
     # file written since ours, even in a repository set to hide untracked files.
     message=$(git -c status.showUntrackedFiles=all worktree remove -- "$wt" 2>&1) || {
       read_worktrees "$b"
-      if [ "$found" != 0 ]; then say "kept $b: git refused to remove its worktree: $message"
+      # git deletes the folder before its record, so a worktree that is still
+      # listed can have lost files
+      if [ "$found" != 0 ] && [ "$(size_of "$wt")" -ge "$size" ]; then say "kept $b: git refused to remove its worktree: $message"
       else say "partly $b: git could not delete all of its worktree, and the branch is kept: $message"; fi
       return
     }
