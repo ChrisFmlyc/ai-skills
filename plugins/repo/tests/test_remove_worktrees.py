@@ -320,7 +320,7 @@ class Worktree(Case):
         wt = self.merged('feat/a')
         self.git(wt, '-c', 'sequence.editor=sed -i.bak 1s/pick/edit/', 'rebase', '-q', '-i', 'HEAD~1')
         self.assertEqual(self.git(wt, 'branch', '--show-current'), '')
-        self.assert_kept('feat/a', self.run_script('feat/a')[0], 'git refused to delete it')
+        self.assert_kept('feat/a', self.run_script('feat/a')[0], 'may still be in use')
 
     @unittest.skipIf(os.geteuid() == 0, 'root can delete from a read-only folder')
     def test_git_fails_and_leaves_the_worktree_registered(self):
@@ -361,11 +361,12 @@ class Worktree(Case):
 
 
 class AnotherSession(Case):
-    def act_before_removal(self, command):
-        """Runs a shell command, in the main checkout, between the checks and `git worktree remove`."""
+    def act_before_removal(self, command, pattern='*"worktree remove "*'):
+        """Runs a shell command, in the main checkout, between the checks and `git worktree remove`,
+        or right before the git command that matches the pattern."""
         path = os.path.join(self.root, 'bin', 'git')
         with open(path, 'w') as f:
-            f.write('#!/bin/sh\nPATH=${PATH#*:}\ncase "$*" in *"worktree remove "*) %s >/dev/null ;; esac\nexec git "$@"\n' % command)
+            f.write('#!/bin/sh\nPATH=${PATH#*:}\ncase "$*" in %s) %s >/dev/null ;; esac\nexec git "$@"\n' % (pattern, command))
         os.chmod(path, 0o755)
         self.addCleanup(os.remove, path)
 
@@ -391,6 +392,25 @@ class AnotherSession(Case):
         self.assertTrue(line.startswith('partly feat/a: worktree removed, branch kept: it moved'), line)
         self.assertEqual(self.git(self.main, 'log', '-1', '--format=%s', 'feat/a'), 'late')
 
+    def test_commits_as_the_branch_is_deleted(self):
+        self.merged('feat/a')
+        self.git(self.main, 'config', 'branch.feat/a.remote', 'origin')
+        self.act_before_removal('git update-ref refs/heads/feat/a $(git commit-tree -p feat/a -m late feat/a^{tree})',
+                                '*"branch -D "*|*"update-ref "*')
+        [line] = self.run_script('feat/a')
+        self.assertTrue(line.startswith('partly feat/a: worktree removed, branch kept: it moved'), line)
+        self.assertEqual(self.git(self.main, 'log', '-1', '--format=%s', 'feat/a'), 'late')
+        self.assertEqual(self.git(self.main, 'config', 'branch.feat/a.remote'), 'origin')
+
+    def test_checks_the_branch_out_after_the_checks(self):
+        self.merged('feat/a')
+        elsewhere = os.path.join(self.root, 'elsewhere')
+        self.act_before_removal('git worktree add -q -f "%s" feat/a' % elsewhere)
+        [line] = self.run_script('feat/a')
+        self.assertTrue(line.startswith('partly feat/a: worktree removed, branch kept: it may still be in use'), line)
+        self.assertIn(elsewhere, line)
+        self.assertTrue(self.has_branch('feat/a'))
+
 
 class Run(Case):
     def test_several_branches_each_get_a_line(self):
@@ -402,6 +422,13 @@ class Run(Case):
                          ['removed feat/a', 'kept feat/b', 'gone feat/gone', 'removed feat/c'])
         self.assertTrue(self.has_branch('feat/other'))
         self.assertTrue(os.path.exists(self.path('feat/other')))
+
+    def test_settings_of_the_branch_go_with_it(self):
+        for branch in ('feat/a', 'feat/b'):
+            self.merged(branch)
+            self.git(self.main, 'config', 'branch.%s.remote' % branch, 'origin')
+        self.assert_removed('feat/a', self.run_script('feat/a')[0], 'merged in')
+        self.assertEqual(self.git(self.main, 'config', '--get-regexp', r'^branch\.feat/'), 'branch.feat/b.remote origin')
 
     def test_leaves_the_main_checkout_and_origin_alone(self):
         self.merged('feat/a')

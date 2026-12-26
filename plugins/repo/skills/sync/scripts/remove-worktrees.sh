@@ -198,7 +198,7 @@ worktree_blocker() {
 size_of() { find "$1/" 2>/dev/null | wc -l; }
 
 remove() {
-  local b=$1 checked tip now blocker message size what=branch
+  local b=$1 checked tip blocker message size what=branch
   checked=$(git check-ref-format --branch "$b" 2>/dev/null)
   [ "$checked" = "$b" ] || { say "kept $b: not a valid branch name"; return; }
   read_worktrees "$b"
@@ -229,10 +229,20 @@ remove() {
       return
     }
   fi
-  now=$(tip_of "$b")
-  if [ "$now" != "$tip" ]; then message='it moved to another commit during this run'
-  elif message=$(git branch -D -- "$b" 2>&1); then say "removed $b: $what (was $tip, $proof)"; return
+  # git branch -D deletes a branch wherever it points by then. update-ref deletes it
+  # only while it is still on the commit the checks passed, in one step, but does not
+  # mind that a worktree uses it. So a dry-run fetch into the branch goes first: git
+  # refuses that, as branch -D does, for a branch checked out, rebased or bisected.
+  if ! message=$(git fetch --quiet --dry-run --no-tags --no-write-fetch-head --no-recurse-submodules \
+      --no-auto-maintenance . "refs/heads/$b:refs/heads/$b" </dev/null 2>&1); then
+    message="it may still be in use: $message"
+  elif message=$(git update-ref --no-deref -d "refs/heads/$b" "$tip" 2>&1); then
+    # branch -D drops the settings of the branch too; this fails when it has none
+    git config --local --remove-section "branch.$b" >/dev/null 2>&1
+    say "removed $b: $what (was $tip, $proof)"
+    return
   else message="git refused to delete it: $message"; fi
+  [ "$(tip_of "$b")" = "$tip" ] || message='it moved to another commit during this run'
   if [ "$found" = 0 ]; then say "kept $b: $message"; else say "partly $b: worktree removed, branch kept: $message"; fi
 }
 
