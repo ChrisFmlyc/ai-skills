@@ -21,7 +21,8 @@ for last; do :; done
 echo "$last" >> "$FAKE_ROOT/ssh.log"
 cd "$FAKE_ROOT/hosted" && eval "$last"
 '''
-# Answers from prs.json as gh does: filtered by --head, then through --jq.
+# Answers from prs.json as gh does: filtered by --head, newest first, cut to
+# --limit, then through --jq.
 GH = '''#!/usr/bin/env python3
 import json, os, subprocess, sys
 root, args = os.environ['FAKE_ROOT'], sys.argv[1:]
@@ -29,6 +30,7 @@ if os.path.exists(root + '/host-down'):
     sys.exit('error connecting to api.github.com')
 assert args[:2] == ['pr', 'list'] and args[args.index('--state') + 1] == 'all', args
 prs = [p for p in json.load(open(root + '/prs.json')) if p['headRefName'] == args[args.index('--head') + 1]]
+prs = sorted(prs, key=lambda p: -p['number'])[:int(args[args.index('--limit') + 1]) if '--limit' in args else 30]
 sys.exit(subprocess.run(['jq', '-r', args[args.index('--jq') + 1]], input=json.dumps(prs), text=True).returncode)
 '''
 # Answers as glab api --paginate does: one JSON array per page.
@@ -209,6 +211,14 @@ class Merged(Case):
         self.merged('feat/a')
         self.pr('feat/a', 'OPEN')
         self.assert_kept('feat/a', self.run_script('feat/a')[0], '2 is still open')
+
+    def test_open_behind_more_than_a_page_of_newer_ones(self):
+        self.worktree('feat/a')
+        self.pr('feat/a', 'OPEN')
+        self.pr('feat/a')
+        self.prs += [dict(self.prs[1], number=n) for n in range(3, 103)]
+        self.save_prs()
+        self.assert_kept('feat/a', self.run_script('feat/a')[0], '1 is still open')
 
     def test_closed_without_merging(self):
         self.worktree('feat/a')

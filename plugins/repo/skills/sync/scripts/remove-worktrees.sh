@@ -98,7 +98,9 @@ list_prs() {
   case $host in
     *github*)
       kind=github
-      rows=$(gh pr list --head "$1" --state all --limit 100 --json state,headRefOid,number,headRefName \
+      # gh fetches page after page up to the limit, so this one means every PR: an
+      # open one that was cut off would let a merged one approve the removal
+      rows=$(gh pr list --head "$1" --state all --limit 1000000 --json state,headRefOid,number,headRefName \
         --jq '.[] | [.state, .headRefOid, .number, .headRefName] | @tsv' </dev/null 2>"$errors") ;;
     *gitlab*)
       kind=gitlab
