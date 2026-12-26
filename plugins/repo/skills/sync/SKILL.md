@@ -172,7 +172,7 @@ The script works from the main checkout whichever folder you call it from. It le
 It removes a branch and its worktree only when all of these hold:
 
 - **The work is finished**, in one of two ways:
-  - The host confirms, through `gh` or `glab`, that a PR from the branch is merged and none is open, and every local commit is in the merged PR's head commit. The comparison is with that commit because a squash-merge puts none of the branch's own commits on the default branch. A branch missing from the host proves nothing, and one still there blocks nothing.
+  - The host confirms, through `gh` or `glab`, that a PR from the branch is merged and none is open, and every local commit is in the merged PR's head commit. The comparison is with that commit because a squash-merge puts none of the branch's own commits on the default branch. A branch missing from the host proves nothing, and one still there blocks nothing. Only PRs in the repository `origin` names count, so in a clone of a fork, a branch merged by a PR into the upstream repository is kept.
   - The branch was never pushed and has no commits of its own: the host has no PR from it, it is not on origin, and origin's default branch already holds every commit on it.
 - **The worktree holds nothing unsaved**: no uncommitted or untracked file, and no file git is told to ignore edits to.
 - **The folder is free**: it is not locked, is not the main checkout, and does not hold the folder this session was started in, the folder the script was called from, or another worktree.
