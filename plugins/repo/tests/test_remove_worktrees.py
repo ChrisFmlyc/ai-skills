@@ -71,7 +71,9 @@ class Case(unittest.TestCase):
             with open(os.path.join(bin_dir, name), 'w') as f:
                 f.write(text)
             os.chmod(f.name, 0o755)
-        self.env = dict(os.environ, FAKE_ROOT=self.root, PATH=bin_dir + os.pathsep + os.environ['PATH'],
+        # Inherited, GIT_DIR and its like would aim these commands at the repository of the caller
+        inherited = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        self.env = dict(inherited, FAKE_ROOT=self.root, PATH=bin_dir + os.pathsep + os.environ['PATH'],
                         GIT_SSH_COMMAND=os.path.join(bin_dir, 'ssh'), GIT_SSH_VARIANT='simple',
                         GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                         GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.com',
