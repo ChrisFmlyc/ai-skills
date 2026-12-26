@@ -83,12 +83,13 @@ A skill gives a capable agent what it cannot work out for itself:
 ### How much to do and how much to check
 
 - Do what was asked. List other work you notice at the end of your reply, and leave it alone.
-- Run the checks for what you changed after your last edit to it. One passing run of each is enough, except for the branch-policy hook and any snippet that fetches, pushes or writes a file, which earn as much checking as it takes to be sure.
+- Run the checks for what you changed after your last edit to it. One passing run of each is enough, except for the branch-policy hook, the worktree-removal script and any snippet that fetches, pushes or writes a file, which earn as much checking as it takes to be sure.
 
   | You changed | Check |
   |---|---|
   | a tagged snippet in `codereview` | the snippet tests in § When changing a GitHub or GitLab path |
   | `plugins/repo/hooks/` | `python3 -m unittest discover -s plugins/repo/hooks` |
+  | `plugins/repo/skills/sync/scripts/` | `python3 -m unittest discover -s plugins/repo/tests`, with bash 3.2 as well, such as in the `bash:3.2` Docker image, because macOS ships it |
   | a `SKILL.md` body | the `grep` in § Writing skills and agent docs |
   | the wording of any agent file | the re-read in § Writing skills and agent docs |
 
