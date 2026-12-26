@@ -343,6 +343,16 @@ class Worktree(Case):
                 self.git(wt, 'reset', '-q', '--hard')
                 self.git(wt, 'clean', '-fdq')
 
+    def test_staged_change_that_an_inherited_index_lacks(self):
+        wt = self.merged('feat/a')
+        clean = os.path.join(self.root, 'clean-index')
+        shutil.copy(self.git(wt, 'rev-parse', '--path-format=absolute', '--git-path', 'index'), clean)
+        self.write(wt, 'staged')
+        self.git(wt, 'add', 'staged')
+        os.remove(os.path.join(wt, 'staged'))  # only the index of the worktree has it now
+        self.env['GIT_INDEX_FILE'] = clean
+        self.assert_kept('feat/a', self.run_script('feat/a')[0], '1 uncommitted or untracked')
+
     def test_edit_git_is_told_to_ignore(self):
         wt = self.merged('feat/a')
         for flag in ('assume-unchanged', 'skip-worktree'):
