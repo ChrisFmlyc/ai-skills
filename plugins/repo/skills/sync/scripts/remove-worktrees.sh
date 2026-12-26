@@ -19,9 +19,9 @@
 # which macOS ships.
 set -u
 export GIT_TERMINAL_PROMPT=0
-# git sets this for the hooks of a commit. Inherited, it would have git check every
-# worktree against that one index, and miss what is staged in its own.
-unset GIT_INDEX_FILE
+# git sets some of these for its hooks. Inherited, they would aim the commands below
+# at another repository, or have one index stand in for that of every worktree.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_NAMESPACE
 
 die() { printf 'ERROR: %s\n' "$1" >&2; exit 2; }
 

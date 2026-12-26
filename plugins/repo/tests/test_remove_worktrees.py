@@ -507,6 +507,26 @@ class Run(Case):
         self.assert_removed('feat/a', self.run_script('feat/a')[0], 'merged in')
         self.assertEqual(self.git(self.main, 'config', '--get-regexp', r'^branch\.feat/'), 'branch.feat/b.remote origin')
 
+    def test_inherited_variables_that_name_another_repository(self):
+        other = os.path.join(self.root, 'other')
+        self.git(self.root, 'init', '-q', other)
+        self.commit(other, 'other')
+        git_dir = os.path.join(other, '.git')
+        for number, inherited in enumerate((
+                {'GIT_DIR': git_dir}, {'GIT_WORK_TREE': other}, {'GIT_DIR': git_dir, 'GIT_WORK_TREE': other},
+                {'GIT_COMMON_DIR': git_dir}, {'GIT_OBJECT_DIRECTORY': os.path.join(git_dir, 'objects')},
+                {'GIT_NAMESPACE': 'other'})):
+            with self.subTest(inherited):
+                branch = 'feat/%d' % number
+                self.merged(branch)
+                self.env.update(inherited)
+                try:
+                    [line] = self.run_script(branch)
+                finally:
+                    for name in inherited:
+                        del self.env[name]
+                self.assert_removed(branch, line, 'merged in')
+
     def test_leaves_the_main_checkout_and_origin_alone(self):
         self.merged('feat/a')
         self.git(self.main, 'switch', '-q', '-c', 'feat/busy')
