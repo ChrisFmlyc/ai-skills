@@ -3,7 +3,7 @@
 Two skills for working code review findings on a GitHub Pull Request (PR) or a GitLab merge request (MR):
 
 - `/codereview:fix` — give it a block of findings from CodeRabbit, Greptile, or any other coding agent. It splits the block into separate findings, runs one subagent per finding, and each finding ends up either fixed in code and committed, or answered on GitHub or GitLab with a comment and the thread closed. On GitLab, a Wiz Code false positive is also recorded in the repository's `.wiz` file. Other problems its subagents notice are left as they are and listed in the report. It never pushes.
-- `/codereview:loop` — the hands-off wrapper. It waits until every review bot on the PR has reviewed the latest push, collects the open findings, hands them to `/codereview:fix`, closes out any thread the agent left open, pushes, and cycles until the PR has no open findings left. It does no fixing itself.
+- `/codereview:loop` — the hands-off wrapper, for a PR or MR into the repository's default branch. It waits until every review bot on the PR has reviewed the latest push, collects the open findings, hands them to `/codereview:fix`, closes out any thread the agent left open, pushes, and cycles until the PR has no open findings left. It does no fixing itself.
 
 `/codereview:fix` can be invoked by you, by an agent, or by `/codereview:loop`. It does not go looking for findings — something hands it the text.
 
@@ -22,6 +22,22 @@ Three things differ from one repository to the next, and each is chosen on its o
 | Security tool | Wiz Code | Each finding is fixed or answered like a review bot's. On GitLab a false positive is also recorded in `.wiz` ([Wiz Code false positives](#wiz-code-false-positives)). On GitHub it is not. |
 | | GitHub Advanced Security | On GitHub its threads are handled like any bot's. Nothing dismisses the code scanning alert behind a thread. |
 | | Azure DevOps Advanced Security | Not supported. It works on Azure Repos, and the skills drive only GitHub and GitLab. |
+
+## Which PRs get a bot review
+
+A change is reviewed once, on the PR or MR that takes it into the repository's default branch. With a `staging` branch between the two, that is the PR from `staging` into `main`; a feature branch's PR into `staging` gets no bot review.
+
+`/codereview:loop` runs on a PR into the default branch. Started on any other, it reports that no review is due and ends: it waits for nothing and never posts a review request, since a command such as `@coderabbitai review` would start the review the bot's configuration leaves out. `/codereview:fix` has no such rule. It works whatever findings it is handed, on any branch.
+
+Each bot decides for itself which PRs it reviews without being asked, so its own configuration file has to say the same:
+
+| Bot | File | Setting |
+|---|---|---|
+| CodeRabbit | `.coderabbit.yaml` | It reviews PRs into the default branch, and into every branch `reviews.auto_review.base_branches` lists. Leave that key out. |
+| Greptile | `.greptile/config.json` | It reviews PRs into every branch unless `includeBranches` lists the ones to review. List the default branch alone. |
+| Any other | The bot's own file or settings page | Limit its automatic reviews to PRs into the default branch. |
+
+A bot reads its file from the PR's own branch, so a branch cut before the file changed keeps the old rule until the base is merged into it.
 
 ## GitHub and GitLab
 
