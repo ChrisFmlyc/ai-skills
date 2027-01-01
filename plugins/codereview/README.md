@@ -37,7 +37,7 @@ Each bot decides for itself which PRs it reviews without being asked, so its own
 | Greptile | `.greptile/config.json` | It reviews PRs into every branch unless `includeBranches` lists the ones to review. List the default branch alone. |
 | Any other | The bot's own file or settings page | Limit its automatic reviews to PRs into the default branch. |
 
-CodeRabbit reads its file from the PR's own branch when the PR comes from the same repository and an author it trusts, and Greptile reads its file from the PR's source branch. Such a branch, cut before the file changed, keeps the old rule until the base is merged into it. For a PR from a fork or from an author it does not trust, CodeRabbit reads the file at the PR's base commit.
+CodeRabbit reads its file from the PR's own branch when the PR comes from the same repository and an author it trusts, and Greptile reads its file from the PR's source branch, all but its `autoApprove` policy, which comes from the base branch. Such a branch, cut before the file changed, keeps the old rule until the base is merged into it. For a PR from a fork or from an author it does not trust, CodeRabbit reads the file at the PR's base commit.
 
 ## GitHub and GitLab
 
