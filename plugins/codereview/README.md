@@ -37,7 +37,7 @@ Each bot decides for itself which PRs it reviews without being asked, so its own
 | Greptile | `.greptile/config.json` | It reviews PRs into every branch unless `includeBranches` lists the ones to review. List the default branch alone. |
 | Any other | The bot's own file or settings page | Limit its automatic reviews to PRs into the default branch. |
 
-A bot reads its file from the PR's own branch, so a branch cut before the file changed keeps the old rule until the base is merged into it.
+CodeRabbit reads its file from the PR's own branch when the PR comes from the same repository and an author it trusts, and Greptile reads its file from the PR's source branch. Such a branch, cut before the file changed, keeps the old rule until the base is merged into it. For a PR from a fork or from an author it does not trust, CodeRabbit reads the file at the PR's base commit.
 
 ## GitHub and GitLab
 
@@ -94,7 +94,7 @@ Two limits:
 
 ## Tests
 
-`tests/snippets.sh` runs every shell snippet the skills tag `<!-- snippet-test: <name> -->` against recorded `gh`, `glab` and `git` output in `tests/fixtures/`, offline: the review-time and thread queries, the bot lookup, the CodeRabbit and Wiz Code statuses, both hosts' freshness checks, including forks, missing MRs, auth failures and an unencrypted remote, and the `.wiz` edits, each run on a copy of a `.wiz` file kept with its case. It needs `bash` and `jq`.
+`tests/snippets.sh` runs every shell snippet the skills tag `<!-- snippet-test: <name> -->` against recorded `gh`, `glab` and `git` output in `tests/fixtures/`, offline: the review-time and thread queries, the default-branch lookup, the bot lookup, the CodeRabbit and Wiz Code statuses, both hosts' freshness checks, including forks, missing MRs, auth failures and an unencrypted remote, and the `.wiz` edits, each run on a copy of a `.wiz` file kept with its case. It needs `bash` and `jq`.
 
 ## Why subagents share one checkout
 

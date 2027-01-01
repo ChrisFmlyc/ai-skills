@@ -1,0 +1,1 @@
+^gh api --hostname ghe\.example\.com repos/acme/app --jq 	repo.json

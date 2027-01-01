@@ -1,0 +1,2 @@
+hostname=ghe.example.com
+base owner/name=acme/app
